@@ -164,11 +164,14 @@ it('guards reused workbench route updates', async () => {
 })
 it('guards switching and filtering the embedded workbench without clearing on cancel', async () => {
   await mount('/categories')
+  const originalWorkbench = host.querySelector('.case-workbench')
   await fill()
   host.querySelectorAll<HTMLButtonElement>('.case-select-row')[1]!.click()
   await decision(false)
   expect(nameInput().value).toBe('Mock draft name')
   expect(host.querySelector('.case-select-row.selected')?.textContent).toContain('Mock one')
+  expect([...host.querySelectorAll('.case-workbench')]).toEqual([originalWorkbench])
+  expect(host.querySelector('.case-detail-leave-active')).toBeNull()
   const search = host.querySelector<HTMLInputElement>('#category-search')!
   search.value = 'two'
   search.dispatchEvent(new Event('input', { bubbles: true }))
@@ -180,6 +183,77 @@ it('guards switching and filtering the embedded workbench without clearing on ca
   await nextTick()
   expect(nameInput().value).toBe('')
   expect(host.querySelector('.case-select-row.selected')?.textContent).toContain('Mock two')
+})
+
+it.each([false, true])('keeps case controls intact with reduced motion %s', async (reduce) => {
+  vi.spyOn(window, 'matchMedia').mockImplementation(
+    (query) =>
+      ({ matches: query === '(prefers-reduced-motion: reduce)' && reduce }) as MediaQueryList,
+  )
+  await mount('/categories')
+  const buttons = (selector: string) =>
+    [...host.querySelectorAll<HTMLButtonElement>(selector)].map((button) =>
+      button.textContent?.trim().replace(/\s+/g, ' '),
+    )
+  const rows = [...host.querySelectorAll<HTMLButtonElement>('.case-select-row')]
+  const nav = '.category-group-tabs button, .workbench-content [role="tab"]'
+  const labels = buttons(nav)
+  const rowLabels = buttons('.case-select-row')
+  const allButtonLabels = buttons('button, a.btn-primary')
+  expect(rowLabels).toEqual(['Mock one1 個範本步驟›', 'Mock two1 個範本步驟›'])
+  expect(labels).toEqual(['刑案', '一般行政', '內部申請', '範本步驟', '全部文件總覽'])
+  const glide = host.querySelector('.case-selector > .sel-glide')
+  if (reduce) expect(glide).toBeNull()
+  else expect(glide?.getAttribute('aria-hidden')).toBe('true')
+  expect(rows.map((row) => row.getAttribute('aria-pressed'))).toEqual(['true', 'false'])
+
+  rows[1]!.click()
+  await vi.waitFor(() => {
+    const workbenches = host.querySelectorAll('.case-workbench')
+    expect(workbenches).toHaveLength(1)
+    expect(workbenches[0]?.querySelector('h1')?.textContent).toBe('Mock two')
+  })
+  expect(rows.map((row) => row.getAttribute('aria-pressed'))).toEqual(['false', 'true'])
+  expect(rows.map((row) => row.classList.contains('selected'))).toEqual([false, true])
+  expect(buttons(nav)).toEqual(labels)
+  expect(buttons('.case-select-row')).toEqual(rowLabels)
+  expect(buttons('button, a.btn-primary')).toEqual(allButtonLabels)
+  if (reduce) expect(host.querySelector('.case-detail-enter-active')).toBeNull()
+})
+
+it('slides to a taller selection and places the highlight instantly after layout changes', async () => {
+  vi.spyOn(window, 'matchMedia').mockReturnValue({ matches: false } as MediaQueryList)
+  let secondRowTop = 150
+  vi.spyOn(HTMLElement.prototype, 'offsetTop', 'get').mockImplementation(function (
+    this: HTMLElement,
+  ) {
+    return this.textContent?.includes('Mock two') ? secondRowTop : 80
+  })
+  vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockImplementation(function (
+    this: HTMLElement,
+  ) {
+    return this.textContent?.includes('Mock two') ? 84 : 60
+  })
+  await mount('/categories')
+  const glide = host.querySelector<HTMLElement>('.sel-glide')!
+  expect(glide.style.getPropertyValue('--gy')).toBe('80px')
+  expect(glide.style.getPropertyValue('--gh')).toBe('60px')
+
+  host.querySelectorAll<HTMLButtonElement>('.case-select-row')[1]!.click()
+  await vi.waitFor(() => expect(glide.style.getPropertyValue('--gy')).toBe('150px'))
+  expect(glide.style.getPropertyValue('--gh')).toBe('84px')
+  expect(glide.classList.contains('sel-glide-slide')).toBe(true)
+
+  secondRowTop = 180
+  window.dispatchEvent(new Event('resize'))
+  expect(glide.style.getPropertyValue('--gy')).toBe('180px')
+  expect(glide.classList.contains('sel-glide-slide')).toBe(false)
+
+  const search = host.querySelector<HTMLInputElement>('#category-search')!
+  search.value = 'no matches'
+  search.dispatchEvent(new Event('input', { bubbles: true }))
+  await vi.waitFor(() => expect(glide.style.opacity).toBe('0'))
+  expect(glide.classList.contains('sel-glide-slide')).toBe(false)
 })
 it('protects date overrides even without text input and preserves the edit entry', async () => {
   const router = await mount()
@@ -284,7 +358,6 @@ it.each([
     } else {
       expect(scroll.mock.contexts).not.toContain(host.querySelector('.case-workbench'))
       expect(document.activeElement).toBe(listButton)
-      expect(media).not.toHaveBeenCalledWith('(prefers-reduced-motion: reduce)')
     }
   },
 )

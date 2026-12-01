@@ -8,7 +8,7 @@ import { useCategoryStore } from '@/stores/categories'
 import { useSessionStore } from '@/stores/session'
 import CategoryView from './CategoryView.vue'
 import AppIcon from '@/components/AppIcon.vue'
-import { computed, nextTick, ref } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { RouterLink } from 'vue-router'
 
 const categories = useCategoryStore()
@@ -35,6 +35,66 @@ function filtered(nextGroup: CategoryGroup, nextKeyword: string) {
 }
 const visible = computed(() => filtered(group.value, keyword.value))
 const workbench = ref<InstanceType<typeof CategoryView> | null>(null)
+const selector = ref<HTMLElement | null>(null)
+const glide = ref<HTMLElement | null>(null)
+const motionPreference = window.matchMedia?.('(prefers-reduced-motion: reduce)')
+const reducedMotion = ref(motionPreference?.matches ?? false)
+const animateFilter = ref(false)
+
+function placeGlide(animate = false) {
+  const highlight = glide.value
+  if (!highlight) return
+  const row = selected.value
+    ? selector.value?.querySelector<HTMLElement>(
+        '.case-select-row.selected:not(.case-filter-leave-active)',
+      )
+    : null
+  const height = row?.offsetHeight ?? 0
+  highlight.classList.toggle('sel-glide-slide', animate && height > 0)
+  highlight.style.opacity = height ? '1' : '0'
+  if (row && height) {
+    highlight.style.setProperty('--gy', `${row.offsetTop}px`)
+    highlight.style.setProperty('--gh', `${height}px`)
+  }
+}
+
+watch(
+  [glide, visible, () => selected.value?.id],
+  ([highlight, rows, id], [previousHighlight, previousRows, previousId]) => {
+    placeGlide(highlight === previousHighlight && rows === previousRows && id !== previousId)
+  },
+  { flush: 'post' },
+)
+
+watch(
+  [glide, selector, visible],
+  ([highlight, panel], _, onCleanup) => {
+    if (!highlight || !panel || typeof ResizeObserver === 'undefined') return
+    const observer = new ResizeObserver(() => placeGlide())
+    observer.observe(panel)
+    panel
+      .querySelectorAll('.panel-heading, .case-search, .case-select-row')
+      .forEach((element) => observer.observe(element))
+    onCleanup(() => observer.disconnect())
+  },
+  { flush: 'post' },
+)
+
+function updateMotionPreference(event: MediaQueryListEvent) {
+  reducedMotion.value = event.matches
+}
+function onResize() {
+  placeGlide()
+}
+onMounted(() => {
+  motionPreference?.addEventListener?.('change', updateMotionPreference)
+  window.addEventListener('resize', onResize)
+})
+onUnmounted(() => {
+  motionPreference?.removeEventListener?.('change', updateMotionPreference)
+  window.removeEventListener('resize', onResize)
+})
+
 function requestLeave(): Promise<boolean> {
   return workbench.value?.requestLeave() ?? Promise.resolve(true)
 }
@@ -49,6 +109,7 @@ async function changeBrowser(
   const next = choices.find((item) => item.id === nextSelection) ?? choices[0]
   if (next?.id !== selected.value?.id && workbench.value && !(await workbench.value.requestLeave()))
     return false
+  animateFilter.value = nextGroup === group.value && nextKeyword !== keyword.value
   selection.value = nextSelection
   group.value = nextGroup
   keyword.value = nextKeyword
@@ -64,8 +125,7 @@ async function selectCategory(id: string) {
   if (!window.matchMedia?.('(max-width: 767px)').matches) return
   await nextTick()
   if (selected.value?.id !== id) return
-  const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches
-  workbench.value?.scrollToWorkbench(reducedMotion ? 'instant' : 'smooth')
+  workbench.value?.scrollToWorkbench(reducedMotion.value ? 'instant' : 'smooth')
 }
 async function choose(event: Event) {
   const select = event.target as HTMLSelectElement
@@ -76,6 +136,7 @@ async function choose(event: Event) {
 
 <template>
   <PageIntro
+    class="categories-intro"
     title="案件範本"
     description="依分類選擇案件範本，查看固定範本步驟與各步驟使用的範本。"
   >
@@ -92,7 +153,7 @@ async function choose(event: Event) {
   </PageIntro>
 
   <div
-    class="group-tabs mb-5 inline-flex flex-wrap gap-1 rounded-control bg-tone-neutral/60 p-1"
+    class="category-group-tabs group-tabs mb-5 inline-flex flex-wrap gap-1 rounded-control bg-tone-neutral/60 p-1"
     role="tablist"
     aria-label="案件分類"
   >
@@ -117,6 +178,7 @@ async function choose(event: Event) {
 
   <EmptyState
     v-else-if="categories.total === 0"
+    class="categories-empty"
     title="還沒有案件範本"
     :description="
       session.canEditCategory
@@ -140,9 +202,14 @@ async function choose(event: Event) {
           </option>
         </select></label
       >
-      <aside class="data-panel case-selector">
+      <aside
+        ref="selector"
+        class="data-panel case-selector"
+        :class="{ 'has-glide': !reducedMotion }"
+      >
+        <span v-if="!reducedMotion" ref="glide" class="sel-glide" aria-hidden="true"></span>
         <div class="panel-heading"><h2>案件範本</h2></div>
-        <div class="p-3">
+        <div class="case-search p-3">
           <label for="category-search" class="sr-only">搜尋案件範本</label
           ><input
             id="category-search"
@@ -154,28 +221,176 @@ async function choose(event: Event) {
           />
         </div>
         <p v-if="!visible.length" class="p-4 text-sm text-ink-muted">沒有符合的案件範本。</p>
-        <button
-          v-for="item in visible"
-          :key="item.id"
-          type="button"
-          class="case-select-row focus-control"
-          :class="{ selected: selected?.id === item.id }"
-          :aria-pressed="selected?.id === item.id"
-          @click="selectCategory(item.id)"
+        <TransitionGroup
+          name="case-filter"
+          :css="animateFilter && !reducedMotion"
+          @after-leave="onResize"
         >
-          <AppIcon name="folder" /><span
-            ><strong>{{ item.name }}</strong
-            ><small>{{ item.steps.length }} 個範本步驟</small></span
-          ><span>›</span>
-        </button>
+          <button
+            v-for="item in visible"
+            :key="item.id"
+            type="button"
+            class="case-select-row focus-control"
+            :class="{ selected: selected?.id === item.id }"
+            :aria-pressed="selected?.id === item.id"
+            @click="selectCategory(item.id)"
+          >
+            <AppIcon name="folder" /><span
+              ><strong>{{ item.name }}</strong
+              ><small class="tabular-nums">{{ item.steps.length }} 個範本步驟</small></span
+            ><span>›</span>
+          </button>
+        </TransitionGroup>
       </aside>
       <CategoryView
         ref="workbench"
         v-if="selected"
         :key="selected.id"
         :selected-id="selected.id"
+        :animate-entry="!reducedMotion"
         embedded
       />
     </div>
   </template>
 </template>
+
+<style>
+@media (prefers-reduced-motion: no-preference) {
+  .categories-intro,
+  .category-group-tabs,
+  .case-selector,
+  .case-filter-enter-active {
+    animation: enter-up 280ms var(--ease-out-soft) backwards;
+  }
+
+  .category-group-tabs {
+    animation-delay: 50ms;
+  }
+
+  .case-selector {
+    position: relative;
+    isolation: isolate;
+    animation-delay: 90ms;
+  }
+
+  .case-selector .sel-glide {
+    position: absolute;
+    inset: 0 12px auto;
+    height: var(--gh, 0px);
+    border-radius: 10px;
+    background: var(--color-accent-soft);
+    box-shadow: inset 0 0 0 1px var(--color-accent);
+    pointer-events: none;
+    opacity: 0;
+    transform: translateY(var(--gy, 0px));
+  }
+
+  .case-selector .sel-glide::before {
+    position: absolute;
+    inset: 10px auto 10px 0;
+    width: 3px;
+    border-radius: 3px;
+    background: var(--color-accent);
+    content: '';
+  }
+
+  .case-selector .sel-glide-slide {
+    transition: transform 280ms var(--ease-out-soft);
+  }
+
+  .case-selector.has-glide .case-select-row {
+    position: relative;
+    background-color: transparent;
+  }
+
+  .case-selector.has-glide .case-select-row:not(.selected):hover {
+    background-color: var(--color-surface-muted);
+  }
+
+  .case-selector.has-glide .case-select-row.selected {
+    border-color: transparent;
+    box-shadow: none;
+  }
+
+  .case-selector .case-select-row {
+    transition:
+      border-color 150ms,
+      background-color 150ms,
+      transform 90ms ease;
+  }
+
+  .case-select-row svg {
+    transition: transform 220ms var(--ease-out-soft);
+  }
+
+  .case-select-row > span:last-child {
+    opacity: 0.55;
+    transition:
+      transform 220ms var(--ease-out-soft),
+      opacity var(--duration-fast) linear;
+  }
+
+  .case-select-row:is(:hover, :focus-visible) svg {
+    transform: translateY(-1px) rotate(-4deg);
+  }
+
+  .case-select-row:is(:hover, :focus-visible, .selected) > span:last-child {
+    transform: translateX(3px);
+    opacity: 1;
+  }
+
+  .case-select-row:active {
+    transform: scale(0.985);
+  }
+
+  /* Keep exiting rows in flow until the fade finishes. */
+  .case-selector .case-filter-leave-active {
+    pointer-events: none;
+    transition:
+      opacity var(--duration-fast) ease-in,
+      transform var(--duration-fast) ease-in;
+  }
+
+  .case-selector .case-filter-leave-to {
+    transform: translateY(-4px);
+    opacity: 0;
+  }
+
+  .case-selector .case-filter-move {
+    transition-property: none;
+  }
+
+  :is(.categories-intro, .categories-empty, .case-browser) :is(.btn-primary, .btn-secondary) {
+    --case-color-duration: var(--tw-duration, var(--default-transition-duration));
+    transition-property:
+      color, background-color, border-color, outline-color, text-decoration-color, fill, stroke,
+      --tw-gradient-from, --tw-gradient-via, --tw-gradient-to, transform;
+    transition-duration:
+      var(--case-color-duration), var(--case-color-duration), var(--case-color-duration),
+      var(--case-color-duration), var(--case-color-duration), var(--case-color-duration),
+      var(--case-color-duration), var(--case-color-duration), var(--case-color-duration),
+      var(--case-color-duration), 90ms;
+  }
+
+  :is(.category-group-tabs, .case-browser .workbench-content) [role='tab'] {
+    transition-property: transform;
+    transition-duration: 90ms;
+  }
+
+  :is(.categories-intro, .categories-empty, .case-browser) .btn-primary:not(:disabled):hover {
+    transform: translateY(-1px);
+  }
+
+  :is(.categories-intro, .categories-empty, .case-browser)
+    :is(.btn-primary, .btn-secondary):not(:disabled):active,
+  :is(.category-group-tabs, .case-browser .workbench-content) [role='tab']:active {
+    transform: scale(0.97);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .case-selector :is(.sel-glide, .case-filter-leave-active) {
+    display: none;
+  }
+}
+</style>

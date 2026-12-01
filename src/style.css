@@ -1940,3 +1940,79 @@ label:has(> input[type='file']:focus-visible) {
     scroll-margin-bottom: calc(57px + max(8px, env(safe-area-inset-bottom)));
   }
 }
+
+@layer components {
+  @media (prefers-reduced-motion: no-preference) {
+    @keyframes case-side-in {
+      from {
+        opacity: 0;
+        transform: translateX(12px);
+      }
+    }
+
+    @keyframes case-details-open {
+      from {
+        opacity: 0;
+        transform: translateY(-4px);
+      }
+    }
+
+    /* Animate around the live count and the manual checkboxes. */
+    .case-detail-enter-active > :not(.parallel-entry, .workbench-layout, [role='dialog']),
+    .case-detail-enter-active > .parallel-entry > button,
+    .case-detail-enter-active .workbench-content > [role='tablist'],
+    .case-detail-enter-active #panel-steps:not(.case-panel-in, :has(.parallel-step)),
+    .case-detail-enter-active #panel-steps:not(.case-panel-in):has(.parallel-step) > :not(ol) {
+      animation: enter-up 280ms var(--ease-out-soft) var(--section-delay, 0ms) backwards;
+    }
+
+    .case-detail-enter-active #panel-steps:not(.case-panel-in) .fixed-step:not(.parallel-step),
+    .case-detail-enter-active #panel-steps:not(.case-panel-in) .parallel-step > :not(.step-content),
+    .case-detail-enter-active
+      #panel-steps:not(.case-panel-in)
+      .parallel-step
+      .step-content
+      > :not(.step-description),
+    .case-detail-enter-active
+      #panel-steps:not(.case-panel-in)
+      .parallel-step
+      .step-description
+      > :not(label) {
+      animation: enter-up 280ms var(--ease-out-soft) var(--step-delay) backwards;
+    }
+
+    .case-workbench.embedded .fixed-step > :first-child > span:first-child {
+      transition: transform 220ms var(--ease-out-soft);
+    }
+
+    .case-workbench.embedded .fixed-step:hover > :first-child > span:first-child {
+      transform: translateY(-2px);
+    }
+
+    .case-detail-enter-active .workbench-library,
+    .case-detail-enter-active .parallel-work:not(:has(.parallel-work-item)),
+    .case-detail-enter-active .parallel-work:has(.parallel-work-item) > :not(ol),
+    .case-detail-enter-active .parallel-work-item > details {
+      animation: case-side-in 320ms var(--ease-out-soft) var(--side-delay, 200ms) backwards;
+    }
+
+    .case-detail-enter-active .parallel-work {
+      --side-delay: 260ms;
+    }
+
+    .case-workbench.embedded .case-panel-in:not(:has(.parallel-step)),
+    .case-workbench.embedded .case-panel-in:has(.parallel-step) > :not(ol),
+    .case-workbench.embedded .case-panel-in .fixed-step:not(.parallel-step),
+    .case-workbench.embedded .case-panel-in .parallel-step > :not(.step-content),
+    .case-workbench.embedded .case-panel-in .parallel-step .step-content > :not(.step-description),
+    .case-workbench.embedded .case-panel-in .parallel-step .step-description > :not(label) {
+      animation: enter-up 280ms var(--ease-out-soft) backwards;
+    }
+
+    .case-workbench.embedded
+      :is(.shared-fields-panel details, .step-instructions, .parallel-work-item details)[open]
+      > :not(summary) {
+      animation: case-details-open 220ms var(--ease-out-soft) backwards;
+    }
+  }
+}

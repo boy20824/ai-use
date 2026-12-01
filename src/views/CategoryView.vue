@@ -58,7 +58,7 @@ import {
   useRouter,
 } from 'vue-router'
 
-const props = defineProps<{ selectedId?: string; embedded?: boolean }>()
+const props = defineProps<{ selectedId?: string; embedded?: boolean; animateEntry?: boolean }>()
 
 const route = useRoute()
 const router = useRouter()
@@ -91,6 +91,10 @@ const messageStepId = ref('')
 const confirmDelete = ref(false)
 const deleting = ref(false)
 const tab = ref<'steps' | 'overview'>('steps')
+const tabChanged = ref(false)
+watch(tab, () => {
+  tabChanged.value = true
+})
 const temporaryIds = ref<string[]>([])
 const unchecked = ref<Record<string, boolean>>({})
 const pickerOpen = ref(false)
@@ -706,6 +710,15 @@ function scrollToWorkbench(behavior: ScrollBehavior) {
     actions && actions.childElementCount && actionsBottom > availableHeight ? actions : panel
   target.scrollIntoView({ block: 'start', behavior })
 }
+function startWorkbenchEntry(element: Element) {
+  Array.from(element.children).forEach((section, index) => {
+    if (section instanceof HTMLElement)
+      section.style.setProperty('--section-delay', `${index * 45}ms`)
+  })
+}
+const workbenchEntryDuration = computed(() =>
+  Math.max(815, 280 + (8 + mappingIssues.value.length) * 45),
+)
 defineExpose({ requestLeave, scrollToWorkbench })
 </script>
 
@@ -729,698 +742,723 @@ defineExpose({ requestLeave, scrollToWorkbench })
       <p v-if="printStep.note">{{ printStep.note }}</p>
     </article>
   </Teleport>
-  <div v-if="category" ref="workbench" class="case-workbench" :class="{ embedded }">
-    <RouterLink
-      v-if="!embedded"
-      to="/categories"
-      class="focus-control mb-4 inline-flex text-sm text-stone-600 hover:text-ink"
-    >
-      回到全部流程
-    </RouterLink>
-
-    <PageIntro
-      :eyebrow="categoryGroups[category.group ?? 'criminal']"
-      :title="category.name"
-      :description="category.summary || '依固定步驟挑選範本，填寫基本資料並產出 .docx。'"
-    >
-      <template v-if="!session.canEditCategory" #description>
-        <p class="mt-2 text-sm text-ink-muted">{{ editPermissionHint }}</p>
-      </template>
-    </PageIntro>
-
-    <div v-if="createdName" class="mb-4 flex flex-wrap items-center gap-3">
-      <p role="status" class="min-w-0 text-sm [overflow-wrap:anywhere]">
-        已建立「{{ createdName }}」
-      </p>
+  <Transition
+    v-if="category"
+    name="case-detail"
+    :css="animateEntry === true"
+    :duration="{ enter: workbenchEntryDuration, leave: 0 }"
+    appear
+    @before-appear="animateEntry && startWorkbenchEntry($event)"
+  >
+    <div ref="workbench" class="case-workbench" :class="{ embedded }">
       <RouterLink
-        v-if="session.canEditCategory"
-        :to="`/categories/${category.id}/edit`"
-        class="btn-primary"
+        v-if="!embedded"
+        to="/categories"
+        class="focus-control mb-4 inline-flex text-sm text-stone-600 hover:text-ink"
       >
-        編輯這個案件範本
+        回到全部流程
       </RouterLink>
-    </div>
 
-    <ul class="case-meta mb-4 flex flex-wrap gap-2" aria-label="案件範本資訊">
-      <li class="rounded-full bg-surface px-3 py-1 text-xs text-stone-700 ring-1 ring-stone-200">
-        案件範本
-      </li>
-      <li class="rounded-full bg-surface px-3 py-1 text-xs text-stone-700 ring-1 ring-stone-200">
-        {{ visibleSteps.length }} 個範本步驟
-      </li>
-      <li class="rounded-full bg-surface px-3 py-1 text-xs text-stone-700 ring-1 ring-stone-200">
-        {{ category.templateCount }} 份範本
-      </li>
-    </ul>
-    <div class="case-edit-actions mb-4 flex flex-wrap gap-x-5 gap-y-2">
-      <RouterLink
-        v-if="session.canEditCategory && !createdName"
-        :to="`/categories/${category.id}/edit`"
-        class="btn-primary"
+      <PageIntro
+        :eyebrow="categoryGroups[category.group ?? 'criminal']"
+        :title="category.name"
+        :description="category.summary || '依固定步驟挑選範本，填寫基本資料並產出 .docx。'"
       >
-        編輯這個案件範本
-      </RouterLink>
-      <button
-        v-if="session.canDeleteCategory"
-        type="button"
-        class="btn-secondary"
-        @click="confirmDelete = !confirmDelete"
-      >
-        刪除案件範本
-      </button>
-    </div>
+        <template v-if="!session.canEditCategory" #description>
+          <p class="mt-2 text-sm text-ink-muted">{{ editPermissionHint }}</p>
+        </template>
+      </PageIntro>
 
-    <ConfirmDialog
-      v-if="confirmDelete"
-      :title="`刪除「${category.name}」`"
-      tone="danger"
-      confirm-label="確定刪除"
-      :busy="deleting"
-      @confirm="removeCategory"
-      @cancel="confirmDelete = false"
-    >
-      只會刪除這個案件範本、它的步驟，以及步驟和範本的連結。範本檔仍留在範本庫。
-    </ConfirmDialog>
-
-    <section
-      v-if="tab === 'steps'"
-      class="basic-data-row shared-fields-panel"
-      aria-label="基本共用欄位"
-    >
-      <p v-if="missingFields.length" class="mb-3 text-xs text-ink-muted">
-        請先填寫：
-        <button
-          v-for="key in missingFields"
-          :key="key"
-          type="button"
-          class="focus-control mr-2 underline"
-          @click="focusField(key)"
+      <div v-if="createdName" class="mb-4 flex flex-wrap items-center gap-3">
+        <p role="status" class="min-w-0 text-sm [overflow-wrap:anywhere]">
+          已建立「{{ createdName }}」
+        </p>
+        <RouterLink
+          v-if="session.canEditCategory"
+          :to="`/categories/${category.id}/edit`"
+          class="btn-primary"
         >
-          {{ key }}
+          編輯這個案件範本
+        </RouterLink>
+      </div>
+
+      <ul class="case-meta mb-4 flex flex-wrap gap-2" aria-label="案件範本資訊">
+        <li class="rounded-full bg-surface px-3 py-1 text-xs text-stone-700 ring-1 ring-stone-200">
+          案件範本
+        </li>
+        <li
+          class="rounded-full bg-surface px-3 py-1 text-xs text-stone-700 ring-1 ring-stone-200 tabular-nums"
+        >
+          {{ visibleSteps.length }} 個範本步驟
+        </li>
+        <li
+          class="rounded-full bg-surface px-3 py-1 text-xs text-stone-700 ring-1 ring-stone-200 tabular-nums"
+        >
+          {{ category.templateCount }} 份範本
+        </li>
+      </ul>
+      <div class="case-edit-actions mb-4 flex flex-wrap gap-x-5 gap-y-2">
+        <RouterLink
+          v-if="session.canEditCategory && !createdName"
+          :to="`/categories/${category.id}/edit`"
+          class="btn-primary"
+        >
+          編輯這個案件範本
+        </RouterLink>
+        <button
+          v-if="session.canDeleteCategory"
+          type="button"
+          class="btn-secondary"
+          @click="confirmDelete = !confirmDelete"
+        >
+          刪除案件範本
         </button>
-      </p>
-      <details open>
-        <summary class="focus-control cursor-pointer">
-          <h3 class="inline text-sm font-semibold text-ink">基本資料</h3>
-          <span class="ml-2 text-xs text-ink-muted">填寫欄位</span>
-        </summary>
-        <div class="py-4">
-          <p class="mt-1 text-sm leading-6 text-stone-600">
-            基本資料會套進各步驟的範本。日期預設為台北今天。
-          </p>
-          <details class="mt-3 text-xs text-ink-muted">
-            <summary class="focus-control cursor-pointer">怎麼寫欄位標記</summary>
-            <PlaceholderGuide class="mt-3" />
-          </details>
-          <div class="mt-4 grid max-w-xl gap-4">
-            <div v-for="(name, index) in fieldNames" :key="name" :data-field-key="name">
-              <label class="block text-sm font-medium text-stone-800" :for="`draft-${index}`">
-                {{ fieldLabel(name) }}
-              </label>
-              <RocDateField v-if="name === '日期'" v-model="dateValue" />
-              <input
-                v-else
-                :id="`draft-${index}`"
-                :value="fieldValue(name)"
-                :type="fieldType(name)"
-                step="any"
-                autocomplete="off"
-                :placeholder="fieldPlaceholder(name)"
-                class="field mt-2 w-full"
-                @input="onFieldInput(name, $event)"
-              />
+      </div>
+
+      <ConfirmDialog
+        v-if="confirmDelete"
+        :title="`刪除「${category.name}」`"
+        tone="danger"
+        confirm-label="確定刪除"
+        :busy="deleting"
+        @confirm="removeCategory"
+        @cancel="confirmDelete = false"
+      >
+        只會刪除這個案件範本、它的步驟，以及步驟和範本的連結。範本檔仍留在範本庫。
+      </ConfirmDialog>
+
+      <section
+        v-if="tab === 'steps'"
+        class="basic-data-row shared-fields-panel"
+        aria-label="基本共用欄位"
+      >
+        <p v-if="missingFields.length" class="mb-3 text-xs text-ink-muted">
+          請先填寫：
+          <button
+            v-for="key in missingFields"
+            :key="key"
+            type="button"
+            class="focus-control mr-2 underline"
+            @click="focusField(key)"
+          >
+            {{ key }}
+          </button>
+        </p>
+        <details open>
+          <summary class="focus-control cursor-pointer">
+            <h3 class="inline text-sm font-semibold text-ink">基本資料</h3>
+            <span class="ml-2 text-xs text-ink-muted">填寫欄位</span>
+          </summary>
+          <div class="py-4">
+            <p class="mt-1 text-sm leading-6 text-stone-600">
+              基本資料會套進各步驟的範本。日期預設為台北今天。
+            </p>
+            <details class="mt-3 text-xs text-ink-muted">
+              <summary class="focus-control cursor-pointer">怎麼寫欄位標記</summary>
+              <PlaceholderGuide class="mt-3" />
+            </details>
+            <div class="mt-4 grid max-w-xl gap-4">
+              <div v-for="(name, index) in fieldNames" :key="name" :data-field-key="name">
+                <label class="block text-sm font-medium text-stone-800" :for="`draft-${index}`">
+                  {{ fieldLabel(name) }}
+                </label>
+                <RocDateField v-if="name === '日期'" v-model="dateValue" />
+                <input
+                  v-else
+                  :id="`draft-${index}`"
+                  :value="fieldValue(name)"
+                  :type="fieldType(name)"
+                  step="any"
+                  autocomplete="off"
+                  :placeholder="fieldPlaceholder(name)"
+                  class="field mt-2 w-full"
+                  @input="onFieldInput(name, $event)"
+                />
+              </div>
             </div>
           </div>
-        </div>
-      </details>
-    </section>
+        </details>
+      </section>
 
-    <div v-if="category.modules?.length" class="mb-5 flex flex-wrap gap-2" aria-label="情境選擇">
-      <label
-        v-for="variant in category.modules"
-        :key="variant.id"
-        class="scenario-choice cursor-pointer rounded-full border border-edge px-4 py-2 text-sm"
-        :class="
-          selectedVariants.includes(variant.id) ? 'bg-accent-soft text-accent-ink' : 'bg-surface'
-        "
-      >
-        <input v-model="selectedVariants" type="checkbox" :value="variant.id" /> {{ variant.name }}
-      </label>
-    </div>
-    <p v-for="issue in mappingIssues" :key="issue" role="alert" class="mb-3 text-tone-danger-ink">
-      {{ issue }}
-    </p>
-    <div class="parallel-entry mb-4 flex flex-wrap items-center gap-3">
-      <button
-        type="button"
-        class="btn-secondary focus-control"
-        aria-controls="parallel-work"
-        @click="focusParallelWork"
-      >
-        <AppIcon name="members" class="h-5 w-5" />
-        可同步作業，共 {{ parallelWork.length }} 項
-      </button>
-      <span role="status" aria-live="polite" aria-atomic="true" class="text-sm text-ink-muted"
-        >已處理 {{ handledCount }}／共 {{ parallelWork.length }}</span
-      >
-    </div>
-    <div class="workbench-layout">
-      <div class="workbench-content min-w-0">
-        <div class="mb-6 flex flex-wrap gap-2" role="tablist" aria-label="工作台檢視">
-          <button
-            id="tab-steps"
-            type="button"
-            role="tab"
-            aria-controls="panel-steps"
-            :aria-selected="tab === 'steps'"
-            class="focus-control rounded-control px-4 py-2.5 text-sm font-medium"
-            :class="
-              tab === 'steps'
-                ? 'bg-ink text-white'
-                : 'bg-surface text-stone-700 ring-1 ring-stone-200'
-            "
-            @click="tab = 'steps'"
-          >
-            範本步驟
-          </button>
-          <button
-            id="tab-overview"
-            type="button"
-            role="tab"
-            aria-controls="panel-overview"
-            :aria-selected="tab === 'overview'"
-            class="focus-control rounded-control px-4 py-2.5 text-sm font-medium"
-            :class="
-              tab === 'overview'
-                ? 'bg-ink text-white'
-                : 'bg-surface text-stone-700 ring-1 ring-stone-200'
-            "
-            @click="tab = 'overview'"
-          >
-            全部文件總覽
-          </button>
-        </div>
-
-        <section
-          v-if="tab === 'steps'"
-          id="panel-steps"
-          role="tabpanel"
-          aria-labelledby="tab-steps"
-          class="rounded-2xl border border-edge bg-surface px-5 py-5 shadow-card"
+      <div v-if="category.modules?.length" class="mb-5 flex flex-wrap gap-2" aria-label="情境選擇">
+        <label
+          v-for="variant in category.modules"
+          :key="variant.id"
+          class="scenario-choice cursor-pointer rounded-full border border-edge px-4 py-2 text-sm"
+          :class="
+            selectedVariants.includes(variant.id) ? 'bg-accent-soft text-accent-ink' : 'bg-surface'
+          "
         >
-          <h2 class="text-base font-semibold text-ink-strong">範本步驟</h2>
-          <p class="mt-1 text-sm leading-6 text-stone-600">
-            基本資料的欄位只留在這個畫面。離開這個案件範本或登出後會清除，也不會送到服務。
-          </p>
-          <ol class="fixed-steps-list mt-4">
-            <li v-if="visibleSteps.length === 0" class="py-5 text-sm text-ink-muted">
-              尚未設定範本步驟。
-            </li>
-
-            <li
-              v-for="(step, index) in visibleSteps"
-              :key="step.id"
-              :data-field-step-id="step.id"
-              class="fixed-step flex gap-4 border-b border-edge py-5"
-              :class="{
-                'bg-tone-ok': !step.canRunInParallel && completedSteps.includes(step.id),
-                'parallel-step': step.canRunInParallel,
-              }"
+          <input v-model="selectedVariants" type="checkbox" :value="variant.id" />
+          {{ variant.name }}
+        </label>
+      </div>
+      <p v-for="issue in mappingIssues" :key="issue" role="alert" class="mb-3 text-tone-danger-ink">
+        {{ issue }}
+      </p>
+      <div class="parallel-entry mb-4 flex flex-wrap items-center gap-3">
+        <button
+          type="button"
+          class="btn-secondary focus-control"
+          aria-controls="parallel-work"
+          @click="focusParallelWork"
+        >
+          <AppIcon name="members" class="h-5 w-5" />
+          可同步作業，共 {{ parallelWork.length }} 項
+        </button>
+        <span
+          role="status"
+          aria-live="polite"
+          aria-atomic="true"
+          class="text-sm text-ink-muted tabular-nums"
+          >已處理 {{ handledCount }}／共 {{ parallelWork.length }}</span
+        >
+      </div>
+      <div class="workbench-layout">
+        <div class="workbench-content min-w-0">
+          <div class="mb-6 flex flex-wrap gap-2" role="tablist" aria-label="工作台檢視">
+            <button
+              id="tab-steps"
+              type="button"
+              role="tab"
+              aria-controls="panel-steps"
+              :aria-selected="tab === 'steps'"
+              class="focus-control rounded-control px-4 py-2.5 text-sm font-medium"
+              :class="
+                tab === 'steps'
+                  ? 'bg-ink text-white'
+                  : 'bg-surface text-stone-700 ring-1 ring-stone-200'
+              "
+              @click="tab = 'steps'"
             >
-              <div class="flex w-8 flex-col items-center">
-                <span
-                  class="flex h-8 w-8 items-center justify-center rounded-control bg-accent-soft text-xs font-semibold text-accent-ink"
-                >
-                  {{ String(index + 1).padStart(2, '0') }}
-                </span>
-                <span
-                  v-if="index < visibleSteps.length - 1"
-                  class="my-2 w-px flex-1 bg-stone-200"
-                  aria-hidden="true"
-                ></span>
-              </div>
-              <div class="step-content min-w-0 flex-1">
-                <div class="step-description">
-                  <h3
-                    class="text-sm font-semibold text-ink whitespace-pre-wrap"
-                    :class="{
-                      'line-through': !step.canRunInParallel && completedSteps.includes(step.id),
-                    }"
-                  >
-                    {{ step.title ?? step.body }}
-                  </h3>
-                  <RouterLink
-                    v-if="session.canEditCategory"
-                    :to="{
-                      path: `/categories/${category.id}/edit`,
-                      state: { editStepId: step.id },
-                    }"
-                    :aria-label="`編輯此步驟：${step.title ?? step.body}`"
-                    class="focus-control mt-2 inline-block text-sm text-accent-ink underline"
-                  >
-                    編輯此步驟
-                  </RouterLink>
-                  <label
-                    v-if="step.canRunInParallel"
-                    class="mt-2 inline-flex cursor-pointer items-center gap-2 text-sm text-ink"
-                  >
-                    <input
-                      v-model="handledSteps"
-                      type="checkbox"
-                      :value="step.id"
-                      :aria-label="`${step.title ?? step.body}：本次已處理`"
-                      class="focus-control h-4 w-4"
-                    />
-                    本次已處理
-                  </label>
-                  <label
-                    v-else
-                    class="mt-2 inline-flex cursor-pointer items-center gap-2 text-sm text-ink"
-                  >
-                    <input
-                      v-model="completedSteps"
-                      type="checkbox"
-                      :value="step.id"
-                      :aria-label="`${step.title ?? step.body}：已完成`"
-                      class="focus-control h-4 w-4"
-                    />
-                    已完成
-                  </label>
-                  <details class="step-instructions mt-2 text-xs text-ink-muted">
-                    <summary class="focus-control cursor-pointer">步驟說明 / 列印</summary>
-                    <ul v-if="step.items?.length" class="mt-3 list-disc pl-5 text-sm">
-                      <li v-for="(item, itemIndex) in step.items" :key="itemIndex">{{ item }}</li>
-                    </ul>
-                    <p
-                      v-if="step.note"
-                      class="mt-3 rounded-control bg-amber-100 p-3 text-sm font-medium text-amber-950"
-                    >
-                      {{ step.note }}
-                    </p>
-                    <button
-                      type="button"
-                      class="btn-ghost mt-3 block text-sm text-accent-ink hover:underline"
-                      @click="printSop(step)"
-                    >
-                      列印 SOP
-                    </button>
-                  </details>
-                </div>
-                <p
-                  v-if="step.canRunInParallel"
-                  class="parallel-hint mt-2 flex items-center gap-2 text-sm"
-                >
-                  <AppIcon name="members" class="h-5 w-5 shrink-0" />可請其他人同步處理
-                </p>
-                <WorkbenchStepFields
-                  :fields="localFields(step.id)"
-                  :date-override="stepDateOverrides[step.id]"
-                  :ownership="ownership"
-                  :step-id="step.id"
-                  :step-numbers="stepNumbers"
-                  :values="values"
-                  :definitions="category.fields"
-                  :prefix="`step-${step.id}`"
-                  :missing="stepMissing(step.id)"
-                  :missing-hint="workflowHints.get(step.id)"
-                  :templates="templatesFor(step)"
-                  :photo-cells="photoCells"
-                  :busy="busy || photoProcessing.size > 0"
-                  :message="messageStepId === step.id ? message : ''"
-                  :message-tone="messageTone"
-                  @update="setField"
-                  @update-date-override="setStepDateOverride(step.id, $event)"
-                  @focus-field="focusField($event, step.id)"
-                  @generate="(id) => produceOne(step.id, id)"
-                  @generate-all="produceStep(step.id, step.templateIds, index)"
-                >
-                  <template #photos="{ templateId }">
-                    <PhotoBlockFields
-                      v-if="photoCells[templateId]"
-                      :template-id="templateId"
-                      :cells="photoCells[templateId]!"
-                      :fields="photoFieldsByTemplate[templateId]"
-                      :draft="photoDrafts[templateId]"
-                      :busy="busy || photoProcessing.size > 0"
-                      @update="setPhotoDraft(templateId, $event)"
-                      @processing="setPhotoProcessing"
-                    />
-                  </template>
-                </WorkbenchStepFields>
-              </div>
-            </li>
-          </ol>
-        </section>
+              範本步驟
+            </button>
+            <button
+              id="tab-overview"
+              type="button"
+              role="tab"
+              aria-controls="panel-overview"
+              :aria-selected="tab === 'overview'"
+              class="focus-control rounded-control px-4 py-2.5 text-sm font-medium"
+              :class="
+                tab === 'overview'
+                  ? 'bg-ink text-white'
+                  : 'bg-surface text-stone-700 ring-1 ring-stone-200'
+              "
+              @click="tab = 'overview'"
+            >
+              全部文件總覽
+            </button>
+          </div>
 
-        <section
-          v-else
-          id="panel-overview"
-          role="tabpanel"
-          aria-labelledby="tab-overview"
-          class="rounded-2xl border border-edge bg-surface px-5 py-5 shadow-card"
-        >
-          <h2 class="text-base font-semibold text-ink-strong">全部文件總覽</h2>
-          <p class="mt-1 text-sm leading-6 text-stone-600">
-            列出這個案件範本各步驟的範本，依所屬步驟分列，預設全部勾選。取消勾選，或從範本庫暫時加入其他範本，只影響這次產生，不會改動案件範本設定。欄位與範本步驟的基本資料共用，離開這個案件範本或登出後清除，也不會送到服務。
-          </p>
+          <section
+            v-if="tab === 'steps'"
+            id="panel-steps"
+            :class="{ 'case-panel-in': embedded && tabChanged }"
+            role="tabpanel"
+            aria-labelledby="tab-steps"
+            class="rounded-2xl border border-edge bg-surface px-5 py-5 shadow-card"
+          >
+            <h2 class="text-base font-semibold text-ink-strong">範本步驟</h2>
+            <p class="mt-1 text-sm leading-6 text-stone-600">
+              基本資料的欄位只留在這個畫面。離開這個案件範本或登出後會清除，也不會送到服務。
+            </p>
+            <ol class="fixed-steps-list mt-4">
+              <li v-if="visibleSteps.length === 0" class="py-5 text-sm text-ink-muted">
+                尚未設定範本步驟。
+              </li>
 
-          <ol aria-label="案件範本總覽" class="mt-4 space-y-2">
-            <li v-for="step in visibleSteps" :key="step.id">
-              <span>{{ step.title ?? step.body }}</span>
-              <span v-if="step.canRunInParallel" class="ml-2 text-sm"
-                >此步驟可請其他人同步進行</span
+              <li
+                v-for="(step, index) in visibleSteps"
+                :key="step.id"
+                :data-field-step-id="step.id"
+                class="fixed-step flex gap-4 border-b border-edge py-5"
+                :style="
+                  embedded ? { '--step-delay': `${260 + Math.min(index, 5) * 55}ms` } : undefined
+                "
+                :class="{
+                  'bg-tone-ok': !step.canRunInParallel && completedSteps.includes(step.id),
+                  'parallel-step': step.canRunInParallel,
+                }"
               >
-            </li>
-          </ol>
-          <ReferenceDocuments :templates="referenceTemplates" />
-          <div class="mt-5 grid gap-6 lg:grid-cols-[minmax(0,1.1fr)_minmax(0,0.9fr)]">
-            <div>
-              <div class="mb-3 flex flex-wrap items-center justify-between gap-3">
-                <h3 class="text-sm font-semibold text-ink">文件</h3>
-                <button
-                  type="button"
-                  class="btn-secondary"
-                  :aria-expanded="pickerOpen"
-                  @click="pickerOpen = !pickerOpen"
-                >
-                  從範本庫選取
-                </button>
-              </div>
-              <p v-if="overviewList.length === 0" class="text-sm text-ink-muted">
-                這個案件範本還沒有範本。可從範本庫暫時加入。
-              </p>
-              <ul v-else class="divide-y divide-stone-200 rounded-2xl border border-edge">
-                <li v-for="item in overviewList" :key="item.id" class="px-4 py-3">
-                  <label class="flex items-start gap-3 text-sm text-stone-800">
-                    <input
-                      type="checkbox"
-                      class="mt-1"
-                      :checked="unchecked[item.id] !== true"
-                      @change="toggleOverview(item.id, $event)"
-                    />
-                    <span class="min-w-0">
-                      <span class="block break-all font-medium text-ink">
-                        {{ item.stepTitle }}：{{ displayTemplateName(item.fileName) }}
-                        <span
-                          v-if="isTemporary(item.templateId)"
-                          class="ml-2 text-xs font-normal text-accent-ink"
-                        >
-                          本次暫加
-                        </span>
-                      </span>
-                      <span v-if="item.canRunInParallel" class="block text-sm"
-                        >此步驟可請其他人同步進行</span
+                <div class="flex w-8 flex-col items-center">
+                  <span
+                    class="flex h-8 w-8 items-center justify-center rounded-control bg-accent-soft text-xs font-semibold text-accent-ink"
+                  >
+                    {{ String(index + 1).padStart(2, '0') }}
+                  </span>
+                  <span
+                    v-if="index < visibleSteps.length - 1"
+                    class="my-2 w-px flex-1 bg-stone-200"
+                    aria-hidden="true"
+                  ></span>
+                </div>
+                <div class="step-content min-w-0 flex-1">
+                  <div class="step-description">
+                    <h3
+                      class="text-sm font-semibold text-ink whitespace-pre-wrap"
+                      :class="{
+                        'line-through': !step.canRunInParallel && completedSteps.includes(step.id),
+                      }"
+                    >
+                      {{ step.title ?? step.body }}
+                    </h3>
+                    <RouterLink
+                      v-if="session.canEditCategory"
+                      :to="{
+                        path: `/categories/${category.id}/edit`,
+                        state: { editStepId: step.id },
+                      }"
+                      :aria-label="`編輯此步驟：${step.title ?? step.body}`"
+                      class="focus-control mt-2 inline-block text-sm text-accent-ink underline"
+                    >
+                      編輯此步驟
+                    </RouterLink>
+                    <label
+                      v-if="step.canRunInParallel"
+                      class="mt-2 inline-flex cursor-pointer items-center gap-2 text-sm text-ink"
+                    >
+                      <input
+                        v-model="handledSteps"
+                        type="checkbox"
+                        :value="step.id"
+                        :aria-label="`${step.title ?? step.body}：本次已處理`"
+                        class="focus-control h-4 w-4"
+                      />
+                      本次已處理
+                    </label>
+                    <label
+                      v-else
+                      class="mt-2 inline-flex cursor-pointer items-center gap-2 text-sm text-ink"
+                    >
+                      <input
+                        v-model="completedSteps"
+                        type="checkbox"
+                        :value="step.id"
+                        :aria-label="`${step.title ?? step.body}：已完成`"
+                        class="focus-control h-4 w-4"
+                      />
+                      已完成
+                    </label>
+                    <details class="step-instructions mt-2 text-xs text-ink-muted">
+                      <summary class="focus-control cursor-pointer">步驟說明 / 列印</summary>
+                      <ul v-if="step.items?.length" class="mt-3 list-disc pl-5 text-sm">
+                        <li v-for="(item, itemIndex) in step.items" :key="itemIndex">{{ item }}</li>
+                      </ul>
+                      <p
+                        v-if="step.note"
+                        class="mt-3 rounded-control bg-amber-100 p-3 text-sm font-medium text-amber-950"
                       >
-                    </span>
-                  </label>
-                  <details class="ml-7 mt-1 text-xs text-ink-muted">
-                    <summary class="cursor-pointer">
-                      {{
-                        item.placeholders.length
-                          ? `${item.placeholders.length} 個欄位`
-                          : '沒有偵測到欄位'
-                      }}
-                    </summary>
-                    <span v-if="item.placeholders.length" class="block break-words">
-                      {{ item.placeholders.join('、') }}
-                    </span>
-                  </details>
-                </li>
-              </ul>
-
-              <div
-                v-if="pickerOpen"
-                class="mt-3 rounded-2xl border border-edge bg-surface-muted p-4"
-              >
-                <TemplatePicker
-                  v-model:query="pickerQuery"
-                  :items="additionChoices"
-                  :model-value="temporaryIds"
-                  id-prefix="overview-picker"
-                  @toggle="toggleTemporary"
-                >
-                  <template #hint>
-                    <p class="mt-2 text-xs leading-5 text-ink-muted">
-                      這裡勾選的範本只加進這次清單，不會寫進案件範本或步驟。
-                    </p>
-                  </template>
-                  <template #empty>
-                    {{
-                      templates.items.length === 0 ? '範本庫還沒有文件。' : '沒有其他可加入的範本。'
-                    }}
-                  </template>
-                </TemplatePicker>
-              </div>
-            </div>
-
-            <div>
-              <h3 class="text-sm font-semibold text-ink">基本資料</h3>
-              <p class="mt-1 text-sm leading-6 text-stone-600">
-                共用欄位只填一次，步驟專屬欄位分開填寫。日期與範本步驟共用，預設為台北今天。{{
-                  yearToken
-                }}、{{ monthToken }}、{{ dayToken }}、{{ dateToken }}、{{ dateSlashToken }}
-                預設跟這個日期走，可在本步驟欄位切換成不同日期。
-              </p>
-              <p v-if="overviewFields.length === 0" class="mt-4 text-sm text-ink-muted">
-                勾選文件後，這裡會列出要填的欄位。
-              </p>
-              <div v-else class="mt-4 grid gap-4">
-                <div v-for="(name, index) in overviewFields" :key="name">
-                  <label
-                    class="block text-sm font-medium text-stone-800"
-                    :for="`overview-${index}`"
+                        {{ step.note }}
+                      </p>
+                      <button
+                        type="button"
+                        class="btn-ghost mt-3 block text-sm text-accent-ink hover:underline"
+                        @click="printSop(step)"
+                      >
+                        列印 SOP
+                      </button>
+                    </details>
+                  </div>
+                  <p
+                    v-if="step.canRunInParallel"
+                    class="parallel-hint mt-2 flex items-center gap-2 text-sm"
                   >
-                    {{ fieldLabel(name) }}
-                  </label>
-                  <RocDateField v-if="name === '日期'" v-model="dateValue" />
-                  <input
-                    v-else
-                    :id="`overview-${index}`"
-                    :value="fieldValue(name)"
-                    :type="fieldType(name)"
-                    step="any"
-                    autocomplete="off"
-                    :placeholder="fieldPlaceholder(name)"
-                    class="field mt-2 w-full"
-                    @input="onFieldInput(name, $event)"
-                  />
+                    <AppIcon name="members" class="h-5 w-5 shrink-0" />可請其他人同步處理
+                  </p>
+                  <WorkbenchStepFields
+                    :fields="localFields(step.id)"
+                    :date-override="stepDateOverrides[step.id]"
+                    :ownership="ownership"
+                    :step-id="step.id"
+                    :step-numbers="stepNumbers"
+                    :values="values"
+                    :definitions="category.fields"
+                    :prefix="`step-${step.id}`"
+                    :missing="stepMissing(step.id)"
+                    :missing-hint="workflowHints.get(step.id)"
+                    :templates="templatesFor(step)"
+                    :photo-cells="photoCells"
+                    :busy="busy || photoProcessing.size > 0"
+                    :message="messageStepId === step.id ? message : ''"
+                    :message-tone="messageTone"
+                    @update="setField"
+                    @update-date-override="setStepDateOverride(step.id, $event)"
+                    @focus-field="focusField($event, step.id)"
+                    @generate="(id) => produceOne(step.id, id)"
+                    @generate-all="produceStep(step.id, step.templateIds, index)"
+                  >
+                    <template #photos="{ templateId }">
+                      <PhotoBlockFields
+                        v-if="photoCells[templateId]"
+                        :template-id="templateId"
+                        :cells="photoCells[templateId]!"
+                        :fields="photoFieldsByTemplate[templateId]"
+                        :draft="photoDrafts[templateId]"
+                        :busy="busy || photoProcessing.size > 0"
+                        @update="setPhotoDraft(templateId, $event)"
+                        @processing="setPhotoProcessing"
+                      />
+                    </template>
+                  </WorkbenchStepFields>
+                </div>
+              </li>
+            </ol>
+          </section>
+
+          <section
+            v-else
+            id="panel-overview"
+            :class="{ 'case-panel-in': embedded && tabChanged }"
+            role="tabpanel"
+            aria-labelledby="tab-overview"
+            class="rounded-2xl border border-edge bg-surface px-5 py-5 shadow-card"
+          >
+            <h2 class="text-base font-semibold text-ink-strong">全部文件總覽</h2>
+            <p class="mt-1 text-sm leading-6 text-stone-600">
+              列出這個案件範本各步驟的範本，依所屬步驟分列，預設全部勾選。取消勾選，或從範本庫暫時加入其他範本，只影響這次產生，不會改動案件範本設定。欄位與範本步驟的基本資料共用，離開這個案件範本或登出後清除，也不會送到服務。
+            </p>
+
+            <ol aria-label="案件範本總覽" class="mt-4 space-y-2">
+              <li v-for="step in visibleSteps" :key="step.id">
+                <span>{{ step.title ?? step.body }}</span>
+                <span v-if="step.canRunInParallel" class="ml-2 text-sm"
+                  >此步驟可請其他人同步進行</span
+                >
+              </li>
+            </ol>
+            <ReferenceDocuments :templates="referenceTemplates" />
+            <div class="mt-5 grid gap-6 lg:grid-cols-[minmax(0,1.1fr)_minmax(0,0.9fr)]">
+              <div>
+                <div class="mb-3 flex flex-wrap items-center justify-between gap-3">
+                  <h3 class="text-sm font-semibold text-ink">文件</h3>
+                  <button
+                    type="button"
+                    class="btn-secondary"
+                    :aria-expanded="pickerOpen"
+                    @click="pickerOpen = !pickerOpen"
+                  >
+                    從範本庫選取
+                  </button>
+                </div>
+                <p v-if="overviewList.length === 0" class="text-sm text-ink-muted">
+                  這個案件範本還沒有範本。可從範本庫暫時加入。
+                </p>
+                <ul v-else class="divide-y divide-stone-200 rounded-2xl border border-edge">
+                  <li v-for="item in overviewList" :key="item.id" class="px-4 py-3">
+                    <label class="flex items-start gap-3 text-sm text-stone-800">
+                      <input
+                        type="checkbox"
+                        class="mt-1"
+                        :checked="unchecked[item.id] !== true"
+                        @change="toggleOverview(item.id, $event)"
+                      />
+                      <span class="min-w-0">
+                        <span class="block break-all font-medium text-ink">
+                          {{ item.stepTitle }}：{{ displayTemplateName(item.fileName) }}
+                          <span
+                            v-if="isTemporary(item.templateId)"
+                            class="ml-2 text-xs font-normal text-accent-ink"
+                          >
+                            本次暫加
+                          </span>
+                        </span>
+                        <span v-if="item.canRunInParallel" class="block text-sm"
+                          >此步驟可請其他人同步進行</span
+                        >
+                      </span>
+                    </label>
+                    <details class="ml-7 mt-1 text-xs text-ink-muted">
+                      <summary class="cursor-pointer">
+                        {{
+                          item.placeholders.length
+                            ? `${item.placeholders.length} 個欄位`
+                            : '沒有偵測到欄位'
+                        }}
+                      </summary>
+                      <span v-if="item.placeholders.length" class="block break-words">
+                        {{ item.placeholders.join('、') }}
+                      </span>
+                    </details>
+                  </li>
+                </ul>
+
+                <div
+                  v-if="pickerOpen"
+                  class="mt-3 rounded-2xl border border-edge bg-surface-muted p-4"
+                >
+                  <TemplatePicker
+                    v-model:query="pickerQuery"
+                    :items="additionChoices"
+                    :model-value="temporaryIds"
+                    id-prefix="overview-picker"
+                    @toggle="toggleTemporary"
+                  >
+                    <template #hint>
+                      <p class="mt-2 text-xs leading-5 text-ink-muted">
+                        這裡勾選的範本只加進這次清單，不會寫進案件範本或步驟。
+                      </p>
+                    </template>
+                    <template #empty>
+                      {{
+                        templates.items.length === 0
+                          ? '範本庫還沒有文件。'
+                          : '沒有其他可加入的範本。'
+                      }}
+                    </template>
+                  </TemplatePicker>
                 </div>
               </div>
-              <section
-                v-for="group in overviewGroups"
-                :key="scopeKey(group.context)"
-                :aria-label="group.context.stepTitle"
-                class="mt-4"
-              >
-                <p class="text-sm font-medium">{{ group.context.stepTitle }}：本步驟欄位</p>
-                <StepDateField
-                  v-if="
-                    group.context.stepId !== null &&
-                    inputFields(
-                      checkedOverview.filter((item) => item.stepId === group.context.stepId),
-                    ).includes('日期')
-                  "
-                  :shared-date="dateValue"
-                  :override="stepDateOverrides[group.context.stepId]"
-                  @update="setStepDateOverride(group.context.stepId!, $event)"
-                />
-                <StepFields
-                  :fields="group.fields"
-                  :ownership="ownership"
-                  :step-id="group.context.stepId ?? undefined"
-                  :step-numbers="stepNumbers"
-                  :values="values"
-                  :definitions="category.fields"
-                  :prefix="`overview-${scopeKey(group.context)}`"
-                  @update="setField"
-                />
-                <template
-                  v-for="templateId in checkedOverview
-                    .filter((item) => scopeKey(item) === scopeKey(group.context))
-                    .map((item) => item.templateId)"
-                  :key="templateId"
-                >
-                  <div v-if="photoCells[templateId]" class="mt-4">
-                    <p class="text-sm font-medium">
-                      {{ displayTemplateName(templates.byId(templateId)?.fileName ?? '') }}
-                    </p>
-                    <PhotoBlockFields
-                      :template-id="templateId"
-                      :cells="photoCells[templateId]!"
-                      :fields="photoFieldsByTemplate[templateId]"
-                      :draft="photoDrafts[templateId]"
-                      :busy="busy || photoProcessing.size > 0"
-                      @update="setPhotoDraft(templateId, $event)"
-                      @processing="setPhotoProcessing"
+
+              <div>
+                <h3 class="text-sm font-semibold text-ink">基本資料</h3>
+                <p class="mt-1 text-sm leading-6 text-stone-600">
+                  共用欄位只填一次，步驟專屬欄位分開填寫。日期與範本步驟共用，預設為台北今天。{{
+                    yearToken
+                  }}、{{ monthToken }}、{{ dayToken }}、{{ dateToken }}、{{ dateSlashToken }}
+                  預設跟這個日期走，可在本步驟欄位切換成不同日期。
+                </p>
+                <p v-if="overviewFields.length === 0" class="mt-4 text-sm text-ink-muted">
+                  勾選文件後，這裡會列出要填的欄位。
+                </p>
+                <div v-else class="mt-4 grid gap-4">
+                  <div v-for="(name, index) in overviewFields" :key="name">
+                    <label
+                      class="block text-sm font-medium text-stone-800"
+                      :for="`overview-${index}`"
+                    >
+                      {{ fieldLabel(name) }}
+                    </label>
+                    <RocDateField v-if="name === '日期'" v-model="dateValue" />
+                    <input
+                      v-else
+                      :id="`overview-${index}`"
+                      :value="fieldValue(name)"
+                      :type="fieldType(name)"
+                      step="any"
+                      autocomplete="off"
+                      :placeholder="fieldPlaceholder(name)"
+                      class="field mt-2 w-full"
+                      @input="onFieldInput(name, $event)"
                     />
                   </div>
-                </template>
-              </section>
-              <div class="mt-4 flex flex-wrap items-center gap-3">
-                <button
-                  type="button"
-                  class="btn-primary"
-                  :disabled="!canGenerateOverview"
-                  :aria-busy="busy"
-                  @click="produceChecked"
+                </div>
+                <section
+                  v-for="group in overviewGroups"
+                  :key="scopeKey(group.context)"
+                  :aria-label="group.context.stepTitle"
+                  class="mt-4"
                 >
-                  <span v-if="busy" class="btn-spinner" aria-hidden="true"></span>
-                  產生勾選文件
-                </button>
+                  <p class="text-sm font-medium">{{ group.context.stepTitle }}：本步驟欄位</p>
+                  <StepDateField
+                    v-if="
+                      group.context.stepId !== null &&
+                      inputFields(
+                        checkedOverview.filter((item) => item.stepId === group.context.stepId),
+                      ).includes('日期')
+                    "
+                    :shared-date="dateValue"
+                    :override="stepDateOverrides[group.context.stepId]"
+                    @update="setStepDateOverride(group.context.stepId!, $event)"
+                  />
+                  <StepFields
+                    :fields="group.fields"
+                    :ownership="ownership"
+                    :step-id="group.context.stepId ?? undefined"
+                    :step-numbers="stepNumbers"
+                    :values="values"
+                    :definitions="category.fields"
+                    :prefix="`overview-${scopeKey(group.context)}`"
+                    @update="setField"
+                  />
+                  <template
+                    v-for="templateId in checkedOverview
+                      .filter((item) => scopeKey(item) === scopeKey(group.context))
+                      .map((item) => item.templateId)"
+                    :key="templateId"
+                  >
+                    <div v-if="photoCells[templateId]" class="mt-4">
+                      <p class="text-sm font-medium">
+                        {{ displayTemplateName(templates.byId(templateId)?.fileName ?? '') }}
+                      </p>
+                      <PhotoBlockFields
+                        :template-id="templateId"
+                        :cells="photoCells[templateId]!"
+                        :fields="photoFieldsByTemplate[templateId]"
+                        :draft="photoDrafts[templateId]"
+                        :busy="busy || photoProcessing.size > 0"
+                        @update="setPhotoDraft(templateId, $event)"
+                        @processing="setPhotoProcessing"
+                      />
+                    </div>
+                  </template>
+                </section>
+                <div class="mt-4 flex flex-wrap items-center gap-3">
+                  <button
+                    type="button"
+                    class="btn-primary"
+                    :disabled="!canGenerateOverview"
+                    :aria-busy="busy"
+                    @click="produceChecked"
+                  >
+                    <span v-if="busy" class="btn-spinner" aria-hidden="true"></span>
+                    產生勾選文件
+                  </button>
+                  <p
+                    v-if="overviewMissing.length || !checkedOverview.length"
+                    class="text-sm text-amber-900"
+                  >
+                    <template v-if="overviewMissing.includes('日期格式')">
+                      日期不是有效的民國日期。
+                    </template>
+                    <template v-else-if="overviewMissing.length"
+                      >請先填寫：
+                      <button
+                        v-for="key in overviewMissing"
+                        :key="key"
+                        type="button"
+                        class="focus-control mr-2 underline"
+                        @click="focusOverviewField(key)"
+                      >
+                        {{ key }}
+                      </button>
+                    </template>
+                    <template v-else>請勾選至少一份文件。</template>
+                  </p>
+                </div>
                 <p
-                  v-if="overviewMissing.length || !checkedOverview.length"
-                  class="text-sm text-amber-900"
+                  v-if="overviewMessage"
+                  class="mt-3 rounded-control px-3 py-2 text-sm leading-6"
+                  :class="
+                    overviewTone === 'ok'
+                      ? 'bg-emerald-50 text-emerald-950'
+                      : 'bg-amber-50 text-amber-950'
+                  "
+                  role="status"
                 >
-                  <template v-if="overviewMissing.includes('日期格式')">
-                    日期不是有效的民國日期。
-                  </template>
-                  <template v-else-if="overviewMissing.length"
-                    >請先填寫：
-                    <button
-                      v-for="key in overviewMissing"
-                      :key="key"
-                      type="button"
-                      class="focus-control mr-2 underline"
-                      @click="focusOverviewField(key)"
-                    >
-                      {{ key }}
-                    </button>
-                  </template>
-                  <template v-else>請勾選至少一份文件。</template>
+                  {{ overviewMessage }}
                 </p>
               </div>
-              <p
-                v-if="overviewMessage"
-                class="mt-3 rounded-control px-3 py-2 text-sm leading-6"
-                :class="
-                  overviewTone === 'ok'
-                    ? 'bg-emerald-50 text-emerald-950'
-                    : 'bg-amber-50 text-amber-950'
-                "
-                role="status"
-              >
-                {{ overviewMessage }}
-              </p>
             </div>
-          </div>
-        </section>
-      </div>
-      <div class="workbench-sidebar">
-        <aside class="workbench-library self-start rounded-2xl border border-edge bg-surface p-4">
-          <h2 class="font-semibold">全部範本</h2>
-          <p class="mt-2 text-xs text-ink-muted">可用欄位：{{ fieldNames.join('、') }}</p>
-          <ul class="mt-3 space-y-3">
-            <li v-for="item in contexts" :key="item.id">
-              <button
-                class="btn-ghost text-left text-sm text-accent-ink hover:underline"
-                :disabled="!canGenerateStep(item.stepId!)"
-                @click="produceOne(item.stepId!, item.templateId)"
-              >
-                {{ item.stepTitle }}：{{ displayTemplateName(item.fileName) }}
-              </button>
-            </li>
-          </ul>
-        </aside>
-        <section
-          id="parallel-work"
-          ref="parallelRegion"
-          role="region"
-          tabindex="-1"
-          aria-labelledby="parallel-work-title"
-          class="parallel-work focus-control rounded-2xl border border-edge bg-surface p-4"
-        >
-          <h2 id="parallel-work-title" class="font-semibold text-ink-strong">可同步作業區</h2>
-          <p class="mt-2 text-sm text-ink">需要前置資料的作業，請確認備齊後再進行</p>
-          <p class="mt-2 text-xs text-ink-muted">
-            「本次已處理」僅為本次手動註記，非系統驗證或法定程序完成；離開後清除。
-          </p>
-          <p v-if="parallelWork.length === 0" class="mt-4 text-sm text-ink-muted">
-            此情境組合沒有可同步作業
-          </p>
-          <ol v-else class="mt-4 space-y-4" aria-label="可同步作業清單">
-            <li
-              v-for="step in parallelWork"
-              :key="step.id"
-              class="parallel-work-item min-w-0 border-t border-edge pt-3"
-            >
-              <label class="mb-2 inline-flex cursor-pointer items-center gap-2 text-sm text-ink">
-                <input
-                  v-model="handledSteps"
-                  type="checkbox"
-                  :value="step.id"
-                  :aria-label="`${step.title ?? step.body}：本次已處理`"
-                  class="focus-control h-4 w-4"
-                />
-                本次已處理
-              </label>
-              <details>
-                <summary class="focus-control cursor-pointer font-semibold text-ink">
-                  {{ step.title ?? step.body }}
-                </summary>
-                <ul v-if="step.items?.length" class="mt-3 list-disc pl-5 text-sm">
-                  <li v-for="(item, index) in step.items" :key="index">{{ item }}</li>
-                </ul>
-                <p
-                  v-if="step.note"
-                  class="mt-3 rounded-control bg-amber-100 p-3 text-sm text-amber-950"
-                >
-                  {{ step.note }}
-                </p>
+          </section>
+        </div>
+        <div class="workbench-sidebar">
+          <aside class="workbench-library self-start rounded-2xl border border-edge bg-surface p-4">
+            <h2 class="font-semibold">全部範本</h2>
+            <p class="mt-2 text-xs text-ink-muted">可用欄位：{{ fieldNames.join('、') }}</p>
+            <ul class="mt-3 space-y-3">
+              <li v-for="item in contexts" :key="item.id">
                 <button
-                  type="button"
-                  class="btn-ghost mt-3 text-sm text-accent-ink"
-                  @click="printSop(step)"
+                  class="btn-ghost text-left text-sm text-accent-ink hover:underline"
+                  :disabled="!canGenerateStep(item.stepId!)"
+                  @click="produceOne(item.stepId!, item.templateId)"
                 >
-                  列印 SOP
+                  {{ item.stepTitle }}：{{ displayTemplateName(item.fileName) }}
                 </button>
-                <WorkbenchStepFields
-                  :fields="localFields(step.id)"
-                  :date-override="stepDateOverrides[step.id]"
-                  :ownership="ownership"
-                  :step-id="step.id"
-                  :step-numbers="stepNumbers"
-                  :values="values"
-                  :definitions="category.fields"
-                  :prefix="`parallel-${step.id}`"
-                  :missing="stepMissing(step.id)"
-                  :missing-hint="parallelHints.get(step.id)"
-                  :templates="templatesFor(step)"
-                  :photo-cells="photoCells"
-                  :busy="busy || photoProcessing.size > 0"
-                  :message="messageStepId === step.id ? message : ''"
-                  :message-tone="messageTone"
-                  @update="setField"
-                  @update-date-override="setStepDateOverride(step.id, $event)"
-                  @focus-field="focusField($event, step.id)"
-                  @generate="(id) => produceOne(step.id, id)"
-                  @generate-all="
-                    produceStep(
-                      step.id,
-                      step.templateIds,
-                      visibleSteps.findIndex((item) => item.id === step.id),
-                    )
-                  "
-                >
-                  <template #photos="{ templateId }">
-                    <PhotoBlockFields
-                      v-if="photoCells[templateId]"
-                      :template-id="templateId"
-                      :cells="photoCells[templateId]!"
-                      :fields="photoFieldsByTemplate[templateId]"
-                      :draft="photoDrafts[templateId]"
-                      :busy="busy || photoProcessing.size > 0"
-                      @update="setPhotoDraft(templateId, $event)"
-                      @processing="setPhotoProcessing"
-                    />
-                  </template>
-                </WorkbenchStepFields>
-              </details>
-            </li>
-          </ol>
-        </section>
+              </li>
+            </ul>
+          </aside>
+          <section
+            id="parallel-work"
+            ref="parallelRegion"
+            role="region"
+            tabindex="-1"
+            aria-labelledby="parallel-work-title"
+            class="parallel-work focus-control rounded-2xl border border-edge bg-surface p-4"
+          >
+            <h2 id="parallel-work-title" class="font-semibold text-ink-strong">可同步作業區</h2>
+            <p class="mt-2 text-sm text-ink">需要前置資料的作業，請確認備齊後再進行</p>
+            <p class="mt-2 text-xs text-ink-muted">
+              「本次已處理」僅為本次手動註記，非系統驗證或法定程序完成；離開後清除。
+            </p>
+            <p v-if="parallelWork.length === 0" class="mt-4 text-sm text-ink-muted">
+              此情境組合沒有可同步作業
+            </p>
+            <ol v-else class="mt-4 space-y-4" aria-label="可同步作業清單">
+              <li
+                v-for="step in parallelWork"
+                :key="step.id"
+                class="parallel-work-item min-w-0 border-t border-edge pt-3"
+              >
+                <label class="mb-2 inline-flex cursor-pointer items-center gap-2 text-sm text-ink">
+                  <input
+                    v-model="handledSteps"
+                    type="checkbox"
+                    :value="step.id"
+                    :aria-label="`${step.title ?? step.body}：本次已處理`"
+                    class="focus-control h-4 w-4"
+                  />
+                  本次已處理
+                </label>
+                <details>
+                  <summary class="focus-control cursor-pointer font-semibold text-ink">
+                    {{ step.title ?? step.body }}
+                  </summary>
+                  <ul v-if="step.items?.length" class="mt-3 list-disc pl-5 text-sm">
+                    <li v-for="(item, index) in step.items" :key="index">{{ item }}</li>
+                  </ul>
+                  <p
+                    v-if="step.note"
+                    class="mt-3 rounded-control bg-amber-100 p-3 text-sm text-amber-950"
+                  >
+                    {{ step.note }}
+                  </p>
+                  <button
+                    type="button"
+                    class="btn-ghost mt-3 text-sm text-accent-ink"
+                    @click="printSop(step)"
+                  >
+                    列印 SOP
+                  </button>
+                  <WorkbenchStepFields
+                    :fields="localFields(step.id)"
+                    :date-override="stepDateOverrides[step.id]"
+                    :ownership="ownership"
+                    :step-id="step.id"
+                    :step-numbers="stepNumbers"
+                    :values="values"
+                    :definitions="category.fields"
+                    :prefix="`parallel-${step.id}`"
+                    :missing="stepMissing(step.id)"
+                    :missing-hint="parallelHints.get(step.id)"
+                    :templates="templatesFor(step)"
+                    :photo-cells="photoCells"
+                    :busy="busy || photoProcessing.size > 0"
+                    :message="messageStepId === step.id ? message : ''"
+                    :message-tone="messageTone"
+                    @update="setField"
+                    @update-date-override="setStepDateOverride(step.id, $event)"
+                    @focus-field="focusField($event, step.id)"
+                    @generate="(id) => produceOne(step.id, id)"
+                    @generate-all="
+                      produceStep(
+                        step.id,
+                        step.templateIds,
+                        visibleSteps.findIndex((item) => item.id === step.id),
+                      )
+                    "
+                  >
+                    <template #photos="{ templateId }">
+                      <PhotoBlockFields
+                        v-if="photoCells[templateId]"
+                        :template-id="templateId"
+                        :cells="photoCells[templateId]!"
+                        :fields="photoFieldsByTemplate[templateId]"
+                        :draft="photoDrafts[templateId]"
+                        :busy="busy || photoProcessing.size > 0"
+                        @update="setPhotoDraft(templateId, $event)"
+                        @processing="setPhotoProcessing"
+                      />
+                    </template>
+                  </WorkbenchStepFields>
+                </details>
+              </li>
+            </ol>
+          </section>
+        </div>
       </div>
     </div>
-  </div>
+  </Transition>
 
   <div v-else-if="!categories.ready">
     <p class="text-sm text-ink-muted">正在讀取案件範本。</p>
