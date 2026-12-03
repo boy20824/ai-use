@@ -2016,3 +2016,287 @@ label:has(> input[type='file']:focus-visible) {
     }
   }
 }
+
+/*
+ * Edit-category page motion. Only transform and opacity move. It is deliberately not inside
+ * @layer: the button rules below must beat the transition-colors utility by cascade order
+ * instead of forcing priority, so hover colour changes keep their own transition.
+ * Everything sits inside no-preference, and the global reduced-motion rule above stays on.
+ */
+@media (prefers-reduced-motion: no-preference) {
+  :root {
+    --ease-lift: cubic-bezier(0.3, 0.7, 0.2, 1);
+  }
+
+  @keyframes edit-row-flash {
+    0%,
+    100% {
+      opacity: 0;
+    }
+    30% {
+      opacity: 0.6;
+    }
+  }
+
+  @keyframes edit-status-in {
+    from {
+      opacity: 0;
+      transform: translateY(5px);
+    }
+  }
+
+  @keyframes edit-dot-pulse {
+    50% {
+      opacity: 0.35;
+      transform: scale(0.7);
+    }
+  }
+
+  @keyframes edit-sheen {
+    to {
+      transform: translateX(100%);
+    }
+  }
+
+  @keyframes edit-open {
+    from {
+      opacity: 0;
+      transform: translateY(8px);
+    }
+  }
+
+  /* Rows: lift with the individual scale/translate properties so they never fight
+     the transform that Vue's list move animation sets on the same element. */
+  .edit-motion .edit-row {
+    position: relative;
+    isolation: isolate;
+    transition:
+      transform var(--move-dur, 260ms) var(--ease-out-soft),
+      translate 220ms var(--ease-lift),
+      scale var(--lift-dur, 300ms) var(--ease-out-soft),
+      opacity 160ms ease;
+  }
+
+  /* Rows entering or leaving must not make Vue wait for a transition that never runs. */
+  .edit-motion .edit-row:is(.step-order-enter-active, .step-order-leave-active) {
+    transition: none;
+  }
+
+  .edit-motion .edit-row::before,
+  .edit-motion .edit-row::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    border-radius: inherit;
+    pointer-events: none;
+    opacity: 0;
+  }
+
+  .edit-motion .edit-row::before {
+    background: var(--color-accent-glow);
+  }
+
+  .edit-motion .edit-row::after {
+    box-shadow: 0 6px 18px -8px rgb(15 28 38 / 0.35);
+    transition: opacity 220ms ease;
+  }
+
+  .edit-motion .edit-row:focus-within:not(.is-moving, .is-settle, .is-dragging) {
+    translate: 0 -1px;
+  }
+
+  .edit-motion .edit-row:focus-within::after {
+    opacity: 0.55;
+  }
+
+  @media (hover: hover) {
+    .edit-motion .edit-row:hover:not(.is-moving, .is-settle, .is-dragging) {
+      translate: 0 -1px;
+    }
+
+    .edit-motion .edit-row:hover::after {
+      opacity: 0.55;
+    }
+  }
+
+  .edit-motion .edit-row.is-moving,
+  .edit-motion .edit-row.is-settle {
+    z-index: 2;
+  }
+
+  .edit-motion .edit-row.is-moving {
+    --move-dur: 300ms;
+    scale: 1.012;
+  }
+
+  .edit-motion .edit-row.is-settle {
+    --lift-dur: 420ms;
+  }
+
+  .edit-motion .edit-row:is(.is-moving, .is-settle)::after {
+    opacity: 1;
+  }
+
+  .edit-motion .edit-row.is-settle::before {
+    animation: edit-row-flash 700ms ease-out;
+  }
+
+  .edit-motion .edit-row.is-dragging {
+    opacity: 0.55;
+    scale: 0.99;
+  }
+
+  /* Buttons: add transform to the property list the utilities already set, so the
+     colour transitions stay; press shrinks, the move buttons point their way on hover. */
+  .edit-motion :is(.btn-primary, .btn-secondary, .btn-move) {
+    transition-property: color, background-color, border-color, opacity, transform;
+    transition-duration: 150ms, 150ms, 150ms, 150ms, 90ms;
+  }
+
+  .edit-motion :is(.btn-primary, .btn-secondary, .btn-move):active:not(:disabled) {
+    transform: scale(0.97);
+  }
+
+  @media (hover: hover) {
+    .edit-motion .btn-primary:hover:not(:disabled, :active) {
+      transform: translateY(-1px);
+    }
+
+    .edit-motion .btn-move[data-move='up']:hover:not(:disabled, :active) {
+      transform: translateY(-2px);
+    }
+
+    .edit-motion .btn-move[data-move='down']:hover:not(:disabled, :active) {
+      transform: translateY(2px);
+    }
+  }
+
+  .edit-motion .btn-ghost {
+    position: relative;
+  }
+
+  .edit-motion .btn-ghost::after {
+    content: '';
+    position: absolute;
+    inset: auto 0 0;
+    height: 1px;
+    background: currentcolor;
+    pointer-events: none;
+    transform: scaleX(0);
+    transform-origin: left center;
+    transition: transform 200ms var(--ease-out-soft);
+  }
+
+  .edit-motion .btn-ghost:is(:hover, :focus-visible):not(:disabled)::after {
+    transform: scaleX(1);
+  }
+
+  /* Section tabs: the underline grows under the current one. */
+  .edit-motion .wizard-tabs > button::after {
+    transition:
+      transform var(--duration-slow) var(--ease-out-soft),
+      opacity var(--duration-base) ease;
+  }
+
+  @media (hover: hover) {
+    .edit-motion .wizard-tabs > button:hover:not([aria-current])::after {
+      opacity: 0.45;
+      transform: scaleX(0.35);
+    }
+  }
+
+  /* Panels fade up one after another when a section is shown (v-show restarts these). */
+  .edit-motion .wizard-tabs,
+  .edit-motion > section:not(#category-field-usage),
+  .edit-motion .sop-editor > fieldset > section,
+  .edit-motion .sop-editor > section {
+    animation: enter-up 280ms var(--ease-out-soft) var(--panel-delay, 0ms) backwards;
+  }
+
+  .edit-motion .sop-editor > fieldset > section:nth-of-type(2) {
+    --panel-delay: 50ms;
+  }
+
+  .edit-motion .sop-editor > fieldset > section:nth-of-type(3) {
+    --panel-delay: 100ms;
+  }
+
+  .edit-motion .sop-editor > section {
+    --panel-delay: 100ms;
+  }
+
+  .edit-motion #category-field-usage,
+  .edit-motion details[open] > :not(summary) {
+    animation: edit-open 220ms var(--ease-out-soft) backwards;
+  }
+
+  /* Unsaved order status: fades in, its dot blinks twice and stops. */
+  .edit-motion .order-status.is-dirty {
+    display: inline-block;
+    animation: edit-status-in 260ms var(--ease-out-soft) backwards;
+  }
+
+  .edit-motion .order-status.is-dirty::before {
+    animation: edit-dot-pulse 800ms ease-in-out 2;
+  }
+
+  /* The save button shines once when it becomes available. */
+  .edit-motion .order-save {
+    position: relative;
+    overflow: hidden;
+  }
+
+  .edit-motion .order-save::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    background: linear-gradient(
+      100deg,
+      transparent 30%,
+      color-mix(in srgb, var(--color-surface) 28%, transparent) 50%,
+      transparent 70%
+    );
+    transform: translateX(-100%);
+  }
+
+  .edit-motion .order-save.is-sheen::after {
+    animation: edit-sheen 700ms var(--ease-out-soft) 120ms both;
+  }
+}
+
+/* Resting look of the section tabs and the unsaved dot. It does not depend on motion, so
+   people who turn animation off still see which section is current and what is unsaved. */
+.edit-motion .wizard-tabs > button {
+  position: relative;
+}
+
+.edit-motion .wizard-tabs > button::after {
+  content: '';
+  position: absolute;
+  inset: auto 12px 5px;
+  height: 2px;
+  border-radius: 1px;
+  background: var(--color-accent);
+  opacity: 0;
+  pointer-events: none;
+  transform: scaleX(0);
+  transform-origin: left center;
+}
+
+.edit-motion .wizard-tabs > button[aria-current]::after {
+  opacity: 1;
+  transform: scaleX(1);
+}
+
+.edit-motion .order-status.is-dirty::before {
+  content: '';
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  margin-right: 6px;
+  vertical-align: middle;
+  border-radius: var(--radius-pill);
+  background: var(--color-accent);
+}

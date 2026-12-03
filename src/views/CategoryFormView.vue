@@ -654,7 +654,7 @@ async function saveForm() {
     v-else-if="!isEdit || populated"
     ref="form"
     class="max-w-3xl rounded-2xl border border-edge bg-surface p-5 shadow-card sm:p-6"
-    :class="{ 'xl:max-w-none': isEdit && wizard === 3 }"
+    :class="{ 'xl:max-w-none': isEdit && wizard === 3, 'edit-motion': isEdit }"
     novalidate
     @submit.prevent="submit"
   >
@@ -727,7 +727,7 @@ async function saveForm() {
         </template>
       </section>
     </div>
-    <nav v-if="isEdit" class="mb-6 flex flex-wrap gap-2" aria-label="表單區段">
+    <nav v-if="isEdit" class="wizard-tabs mb-6 flex flex-wrap gap-2" aria-label="表單區段">
       <button
         v-for="step in wizardSteps"
         :key="step.value"

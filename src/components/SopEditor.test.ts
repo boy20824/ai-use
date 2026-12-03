@@ -348,3 +348,46 @@ it('moves a scenario and focuses its opposite move button at the boundary', asyn
     body: JSON.stringify({ ids: ['second', 'm'] }),
   })
 })
+
+it('lifts the moved step while saving, announces its place, and drops the lift when saving fails', async () => {
+  vi.stubGlobal('matchMedia', () => ({ matches: false }))
+  const config = structuredClone(category)
+  const current = await mount(config)
+  const row = () =>
+    host.querySelector<HTMLElement>('[aria-label="下移：Shared Mock"]')!.closest('li')!
+  mocks.reload.mockImplementationOnce(async () => {
+    current.value.baseSteps = [
+      { stepId: 't', sortOrder: 0 },
+      { stepId: 's', sortOrder: 1 },
+    ]
+  })
+  host.querySelector<HTMLButtonElement>('[aria-label="下移：Shared Mock"]')!.click()
+  await nextTick()
+  expect(row().classList.contains('is-moving')).toBe(true)
+  await vi.waitFor(() =>
+    expect(host.querySelector('section.space-y-3 > p.sr-only[role="status"]')?.textContent).toBe(
+      'Shared Mock：排在第 2 個，共 2 個',
+    ),
+  )
+  expect(row().className).toMatch(/is-(moving|settle)/)
+  // a refused save moves nothing, so no lift is left behind
+  mocks.request.mockResolvedValue(new Response('{}', { status: 500 }))
+  host.querySelector<HTMLButtonElement>('[aria-label="上移：Shared Mock"]')!.click()
+  await vi.waitFor(() => expect(mocks.request).toHaveBeenCalledTimes(2))
+  await vi.waitFor(() => expect(row().className).not.toMatch(/is-(moving|settle)/))
+})
+it('adds no lift class under reduced motion', async () => {
+  vi.stubGlobal('matchMedia', () => ({ matches: true }))
+  const current = await mount()
+  mocks.reload.mockImplementationOnce(async () => {
+    current.value.baseSteps = [
+      { stepId: 't', sortOrder: 0 },
+      { stepId: 's', sortOrder: 1 },
+    ]
+  })
+  host.querySelector<HTMLButtonElement>('[aria-label="下移：Shared Mock"]')!.click()
+  await nextTick()
+  expect(host.querySelector('[class*="is-moving"]')).toBeNull()
+  await vi.waitFor(() => expect(mocks.reload).toHaveBeenCalled())
+  expect(host.querySelector('[class*="is-settle"]')).toBeNull()
+})

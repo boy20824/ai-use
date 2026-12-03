@@ -74,6 +74,7 @@ function dragEvent(type: string, dataTransfer: object) {
   return event
 }
 afterEach(() => {
+  vi.useRealTimers()
   app?.unmount()
   host?.remove()
   vi.unstubAllGlobals()
@@ -224,4 +225,98 @@ it('retains the exact parallel hint when reopening the saved combination preview
     '此步驟可請其他人同步進行',
   )
   expect(order()).toBe('DABC')
+})
+
+function motion(reduced: boolean) {
+  vi.stubGlobal('matchMedia', () => ({ matches: reduced }))
+}
+const row = (id: string) => host.querySelector<HTMLElement>(`[data-step-id="${id}"]`)!
+const announcement = () => host.querySelector('p.sr-only[role="status"]')?.textContent
+it('lifts the moved row, lands it, keeps focus on the moved button and says where it went', async () => {
+  vi.useFakeTimers()
+  motion(false)
+  await mount()
+  const up = button('C：上移') as HTMLButtonElement
+  up.focus()
+  up.click()
+  await nextTick()
+  expect(order()).toBe('ACB')
+  expect(row('C').classList.contains('is-moving')).toBe(true)
+  expect(row('A').className).not.toMatch(/is-(moving|settle)/)
+  expect(document.activeElement).toBe(up)
+  expect(announcement()).toBe('C：排在第 2 個，共 3 個')
+  await vi.advanceTimersByTimeAsync(320)
+  expect(row('C').classList.contains('is-settle')).toBe(true)
+  await vi.advanceTimersByTimeAsync(800)
+  expect(row('C').className).not.toMatch(/is-(moving|settle)/)
+  expect(order()).toBe('ACB')
+  vi.useRealTimers()
+})
+it('moves to a row that was just dropped on with the same lift, and clears the dragged look', async () => {
+  vi.useFakeTimers()
+  motion(false)
+  await mount()
+  row('C').dispatchEvent(new Event('dragstart', { bubbles: true }))
+  await nextTick()
+  expect(row('C').classList.contains('is-dragging')).toBe(true)
+  row('A').dispatchEvent(new Event('drop', { bubbles: true, cancelable: true }))
+  row('C').dispatchEvent(new Event('dragend', { bubbles: true }))
+  await nextTick()
+  expect(order()).toBe('CAB')
+  expect(row('C').classList.contains('is-dragging')).toBe(false)
+  expect(row('C').classList.contains('is-moving')).toBe(true)
+  await vi.advanceTimersByTimeAsync(1200)
+  expect(
+    [...host.querySelectorAll('li')].some((li) => /is-(moving|settle|dragging)/.test(li.className)),
+  ).toBe(false)
+  vi.useRealTimers()
+})
+it('adds no motion classes when the user asks for reduced motion, and still reorders', async () => {
+  motion(true)
+  await mount()
+  const up = button('C：上移') as HTMLButtonElement
+  up.focus()
+  up.click()
+  await nextTick()
+  expect(order()).toBe('ACB')
+  expect(
+    [...host.querySelectorAll('li')].some((li) => /is-(moving|settle)/.test(li.className)),
+  ).toBe(false)
+  expect(document.activeElement).toBe(up)
+  expect(host.textContent).toContain('順序尚未儲存')
+})
+it('keeps the status live region while its text changes, and shines the save button once', async () => {
+  vi.useFakeTimers()
+  motion(false)
+  await mount()
+  const status = [...host.querySelectorAll('p[role="status"]')].find((p) =>
+    p.textContent?.includes('順序'),
+  )!
+  const save = button(saveLabel)
+  expect(save.disabled).toBe(true)
+  expect(save.classList.contains('is-sheen')).toBe(false)
+  button('B：上移').click()
+  await nextTick()
+  expect(status.isConnected).toBe(true)
+  expect(status.textContent?.trim()).toBe('順序尚未儲存')
+  expect(status.querySelector('.order-status')?.classList.contains('is-dirty')).toBe(true)
+  expect(save.disabled).toBe(false)
+  expect(save.classList.contains('is-sheen')).toBe(true)
+  button('B：下移').click()
+  await nextTick()
+  expect(status.textContent?.trim()).toBe('順序無未儲存調整')
+  expect(save.disabled).toBe(true)
+  await vi.advanceTimersByTimeAsync(1100)
+  expect(save.classList.contains('is-sheen')).toBe(false)
+  button('C：上移').click()
+  await nextTick()
+  button('C：上移').click()
+  await nextTick()
+  expect(save.classList.contains('is-sheen')).toBe(true)
+  vi.useRealTimers()
+})
+it('shows no 01/02 step numbers on the rows', async () => {
+  await mount()
+  for (const li of host.querySelectorAll('li'))
+    expect(li.textContent).not.toMatch(/(^|\s)0\d(\s|$)/)
 })
