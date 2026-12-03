@@ -715,3 +715,32 @@ it('focuses and scrolls a rejected upload error directly below its file control'
     expect(scroll.mock.contexts).toContain(error)
   })
 })
+
+it('marks only the edit page for motion and keeps the section tabs as plain buttons', async () => {
+  mocks.byId.mockReturnValue({
+    id: 'existing',
+    name: '公共危險',
+    summary: '',
+    updatedAt: '',
+    templateCount: 0,
+    steps: ['A', 'B'].map((id) => ({ id, body: id, templateIds: [] })),
+    baseSteps: ['A', 'B'].map((stepId, sortOrder) => ({ stepId, sortOrder })),
+    modules: [],
+  })
+  await mountForm('/categories/existing/edit')
+  expect(host.querySelector('form')?.classList.contains('edit-motion')).toBe(true)
+  const tabs = host.querySelector('nav.wizard-tabs[aria-label="表單區段"]')!
+  expect([...tabs.querySelectorAll('button')].map((b) => b.textContent?.trim())).toEqual([
+    '名稱與分類',
+    '情境',
+    '步驟與範本',
+  ])
+  expect(tabs.querySelectorAll('[aria-current="step"]')).toHaveLength(1)
+  expect(host.textContent).not.toMatch(/(^|\s)0[12]\./)
+  expect(host.querySelector('.step-order-move, .is-moving, .is-settle')).toBeNull()
+})
+it('does not add edit-page motion to the create wizard', async () => {
+  await mountForm('/categories/new')
+  expect(host.querySelector('form')?.classList.contains('edit-motion')).toBe(false)
+  expect(host.querySelector('.wizard-tabs')).toBeNull()
+})

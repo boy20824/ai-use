@@ -13,6 +13,7 @@ import CombinationOrderEditor from './CombinationOrderEditor.vue'
 import { focusAlert } from '@/utils/focusAlert'
 import { restoreMoveFocus } from '@/utils/stepFocus'
 import { displayTemplateName } from '@/utils/fileName'
+import { useMoveFeedback } from '@/composables/useMoveFeedback'
 const props = defineProps<{
   category: CaseCategory
   savingForm?: boolean
@@ -52,6 +53,8 @@ const locations = ref('')
 const moduleName = ref('')
 const orderEditor = ref<InstanceType<typeof CombinationOrderEditor> | null>(null)
 const editorHeading = ref<HTMLElement | null>(null)
+const moveFeedback = useMoveFeedback()
+const moveAnnouncement = ref('')
 const titleInput = ref<HTMLInputElement | null>(null)
 const addStepButton = ref<HTMLButtonElement | null>(null)
 const moduleButton = ref<HTMLButtonElement | null>(null)
@@ -204,11 +207,18 @@ async function moveRef(index: number, delta: number, button: HTMLButtonElement) 
   const [item] = order.splice(index, 1)
   if (!item) return
   order.splice(target, 0, item)
-  await run(async () => {
+  // The row lifts at once; it only slides once the saved order comes back. If saving
+  // fails nothing moves, so the lift is dropped without a landing flash.
+  moveFeedback.begin(item.stepId)
+  const moved = await run(async () => {
     await request(`/order/${encodeURIComponent(scope.value)}`, 'PUT', {
       ids: order.map((r) => r.stepId),
     })
   })
+  if (moved) {
+    moveFeedback.landed()
+    moveAnnouncement.value = `${stepName(item.stepId)}：排在第 ${target + 1} 個，共 ${order.length} 個`
+  } else moveFeedback.cancel()
   await restoreMoveFocus(button)
 }
 function createModule() {
@@ -427,7 +437,7 @@ function moveTemplate(index: number, delta: number, button: HTMLButtonElement) {
 </script>
 
 <template>
-  <div class="grid items-start gap-5 xl:grid-cols-2">
+  <div class="sop-editor grid items-start gap-5 xl:grid-cols-2">
     <fieldset :disabled="busy || savingForm" class="min-w-0 space-y-5">
       <p
         v-if="error"
@@ -521,11 +531,12 @@ function moveTemplate(index: number, delta: number, button: HTMLButtonElement) {
         class="scroll-mt-20 scroll-mb-20 space-y-3 rounded-2xl border border-edge p-4"
       >
         <h3 class="font-semibold">{{ scope === 'base' ? '基本步驟' : activeModule?.name }}</h3>
-        <ol class="space-y-3">
+        <TransitionGroup :key="scope" tag="ol" name="step-order" class="space-y-3">
           <li
             v-for="(r, i) in orderedRefs"
             :key="r.stepId"
-            class="scroll-mt-20 scroll-mb-20 rounded-control bg-surface-muted p-3"
+            class="edit-row scroll-mt-20 scroll-mb-20 rounded-control bg-surface-muted p-3"
+            :class="moveFeedback.rowClass(r.stepId)"
           >
             <p>{{ stepFor(r.stepId)?.title ?? stepFor(r.stepId)?.body }}</p>
             <p v-if="stepFor(r.stepId)?.canRunInParallel" class="text-sm">
@@ -585,7 +596,8 @@ function moveTemplate(index: number, delta: number, button: HTMLButtonElement) {
               {{ savedStep === r.stepId ? '已儲存' : '' }}
             </p>
           </li>
-        </ol>
+        </TransitionGroup>
+        <p class="sr-only" role="status">{{ moveAnnouncement }}</p>
         <div v-if="availableSteps.length" class="flex flex-wrap items-end gap-2">
           <label class="block min-w-0">
             <span class="block text-sm">既有步驟</span>

@@ -8,6 +8,7 @@ import ConfirmDialog from './ConfirmDialog.vue'
 import { focusAlert } from '@/utils/focusAlert'
 import { restoreMoveFocus } from '@/utils/stepFocus'
 import { useCategoryStore } from '@/stores/categories'
+import { useMoveFeedback } from '@/composables/useMoveFeedback'
 
 const props = defineProps<{ category: CaseCategory; managedByForm?: boolean }>()
 const categories = useCategoryStore()
@@ -24,6 +25,19 @@ const dragging = ref<string | null>(null)
 const resolved = computed(() => resolveCombination(props.category, selected.value))
 const dirty = computed(() => JSON.stringify(draft.value) !== JSON.stringify(baseline.value))
 const steps = computed(() => new Map(resolved.value.steps.map((s) => [s.id, s])))
+const moveFeedback = useMoveFeedback()
+const moveAnnouncement = ref('')
+const canSave = computed(() => dirty.value || resolved.value.stale)
+const saveSheen = ref(false)
+let sheenTimer: number | undefined
+// The shine runs once, only when the save button turns from unavailable to available.
+watch(canSave, (now, before) => {
+  if (!now || before) return
+  window.clearTimeout(sheenTimer)
+  saveSheen.value = true
+  sheenTimer = window.setTimeout(() => (saveSheen.value = false), 1000)
+})
+onBeforeUnmount(() => window.clearTimeout(sheenTimer))
 function reset() {
   baseline.value = resolved.value.steps.map((s) => s.id)
   draft.value = [...baseline.value]
@@ -91,6 +105,10 @@ function move(id: string, target: number, button?: HTMLButtonElement) {
   if (busy.value || index < 0 || target < 0 || target >= draft.value.length) return
   draft.value.splice(index, 1)
   draft.value.splice(target, 0, id)
+  moveFeedback.begin(id)
+  moveFeedback.landed()
+  const step = steps.value.get(id)
+  moveAnnouncement.value = `${step?.title ?? step?.body ?? '步驟'}：排在第 ${target + 1} 個，共 ${draft.value.length} 個`
   if (button) void restoreMoveFocus(button)
 }
 function startDrag(id: string, event: DragEvent) {
@@ -164,14 +182,19 @@ async function save() {
     <p v-if="resolved.stale" role="status">
       此組合步驟已變更：失效步驟已忽略，新步驟依原合成順序附加末尾。請檢查並儲存順序。
     </p>
-    <p role="status">{{ dirty ? '順序尚未儲存' : '順序無未儲存調整' }}</p>
-    <ol class="space-y-3">
+    <p role="status">
+      <span :key="dirty ? 'dirty' : 'clean'" class="order-status" :class="{ 'is-dirty': dirty }">{{
+        dirty ? '順序尚未儲存' : '順序無未儲存調整'
+      }}</span>
+    </p>
+    <TransitionGroup tag="ol" name="step-order" class="space-y-3">
       <li
         v-for="(id, index) in draft"
         :key="id"
         :data-step-id="id"
         :draggable="!busy"
-        class="rounded-control bg-surface-muted p-3"
+        class="edit-row rounded-control bg-surface-muted p-3"
+        :class="[moveFeedback.rowClass(id), { 'is-dragging': dragging === id }]"
         @dragstart="startDrag(id, $event)"
         @dragend="dragging = null"
         @dragover.prevent
@@ -201,11 +224,13 @@ async function save() {
           下移
         </button>
       </li>
-    </ol>
+    </TransitionGroup>
+    <p class="sr-only" role="status">{{ moveAnnouncement }}</p>
     <button
       type="button"
-      class="btn-primary"
-      :disabled="busy || (!dirty && !resolved.stale)"
+      class="btn-primary order-save"
+      :class="{ 'is-sheen': saveSheen }"
+      :disabled="busy || !canSave"
       @click="save"
     >
       儲存為這組情境搭配的預設順序
