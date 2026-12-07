@@ -2300,3 +2300,415 @@ label:has(> input[type='file']:focus-visible) {
   border-radius: var(--radius-pill);
   background: var(--color-accent);
 }
+
+/*
+ * Case workbench page motion (/categories/:id, not the embedded copy in the case browser).
+ * Only transform and opacity move. Like the edit page above it is deliberately outside
+ * @layer, so the button rules beat the transition-colors utility by cascade order without
+ * forcing priority; hover colour changes keep their own transition. Every transition
+ * and animation sits inside no-preference. The resting looks (serial number darkens on
+ * hover or focus, check box, triangles) are outside it, so they stay with reduced motion.
+ */
+.case-workbench:not(.embedded) .step-description > a + label {
+  margin-left: 1rem;
+}
+
+@media (max-width: 640px) {
+  .case-workbench:not(.embedded) .step-description > a + label {
+    margin-left: 0.75rem;
+  }
+}
+
+.case-workbench:not(.embedded) .back-link {
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.case-workbench:not(.embedded) .back-link::before {
+  content: '←' / '';
+}
+
+/* Serial number: faint at rest, dark only while the row is hovered or has focus inside. */
+.case-workbench:not(.embedded) .step-badge {
+  position: relative;
+  isolation: isolate;
+}
+
+.case-workbench:not(.embedded) .step-badge::after {
+  content: attr(data-n) / '';
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: inherit;
+  background: var(--color-ink-strong);
+  color: #fff;
+  opacity: 0;
+}
+
+.case-workbench:not(.embedded) .fixed-step:focus-within .step-badge::after {
+  opacity: 1;
+}
+
+@media (hover: hover) {
+  .case-workbench:not(.embedded) .fixed-step:hover .step-badge::after {
+    opacity: 1;
+  }
+}
+
+/* Row backdrop on hover and focus. */
+.case-workbench:not(.embedded) .fixed-step {
+  position: relative;
+  isolation: isolate;
+}
+
+.case-workbench:not(.embedded) .fixed-step::before {
+  content: '';
+  position: absolute;
+  inset: 4px -10px;
+  z-index: -1;
+  border-radius: 14px;
+  background: var(--color-surface-muted);
+  opacity: 0;
+  pointer-events: none;
+}
+
+.case-workbench:not(.embedded) .fixed-step.parallel-step::before {
+  inset-inline-start: 4px;
+}
+
+.case-workbench:not(.embedded) .fixed-step:focus-within::before {
+  opacity: 0.75;
+}
+
+@media (hover: hover) {
+  .case-workbench:not(.embedded) .fixed-step:hover::before {
+    opacity: 0.75;
+  }
+}
+
+@media (max-width: 640px) {
+  .case-workbench:not(.embedded) .fixed-step::before {
+    inset-inline-end: -6px;
+  }
+}
+
+/* Self-drawn check box; it is still the native checkbox, so keyboard and labels are unchanged. */
+.case-workbench:not(.embedded) .check-box {
+  position: relative;
+  display: inline-flex;
+  flex: none;
+  width: 1rem;
+  height: 1rem;
+}
+
+.case-workbench:not(.embedded) .check-box > input {
+  appearance: none;
+  margin: 0;
+  border: 1.5px solid var(--color-edge-strong);
+  border-radius: 4px;
+  background: var(--color-surface);
+  cursor: pointer;
+}
+
+.case-workbench:not(.embedded) .check-box > input:hover {
+  border-color: var(--color-ink);
+}
+
+.case-workbench:not(.embedded) .check-tick {
+  position: absolute;
+  inset: 0;
+  border-radius: 4px;
+  background: var(--color-ink-strong)
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='white' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 8.5l2.6 2.5L12 5.5'/%3E%3C/svg%3E")
+    center / 100% no-repeat;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.case-workbench:not(.embedded) .check-box > input:checked + .check-tick {
+  opacity: 1;
+}
+
+@media (forced-colors: active) {
+  .case-workbench:not(.embedded) .check-box > input {
+    appearance: auto;
+  }
+
+  .case-workbench:not(.embedded) .check-tick {
+    display: none;
+  }
+}
+
+.case-workbench:not(.embedded) .step-check {
+  position: relative;
+  isolation: isolate;
+}
+
+.case-workbench:not(.embedded) .step-check::before {
+  content: '';
+  position: absolute;
+  inset: -6px -8px;
+  z-index: -1;
+  border-radius: 10px;
+  background: var(--color-accent-soft);
+  opacity: 0;
+  pointer-events: none;
+}
+
+/* Our own triangle instead of the native marker. */
+.case-workbench:not(.embedded) details > summary {
+  list-style: none;
+}
+
+.case-workbench:not(.embedded) details > summary::-webkit-details-marker {
+  display: none;
+}
+
+.case-workbench:not(.embedded) details > summary::before {
+  content: '';
+  display: inline-block;
+  width: 0;
+  height: 0;
+  margin-right: 0.45rem;
+  border-top: 4px solid transparent;
+  border-bottom: 4px solid transparent;
+  border-left: 5px solid currentcolor;
+  vertical-align: 1px;
+}
+
+.case-workbench:not(.embedded) details[open] > summary::before {
+  transform: rotate(90deg);
+}
+
+.case-workbench:not(.embedded) .edit-link-text {
+  position: relative;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  @keyframes wb-in {
+    from {
+      opacity: 0;
+      transform: translateY(8px);
+    }
+  }
+
+  @keyframes wb-flash {
+    0%,
+    100% {
+      opacity: 0;
+    }
+    30% {
+      opacity: 1;
+    }
+  }
+
+  @keyframes wb-drop {
+    from {
+      opacity: 0;
+      transform: translateY(6px);
+    }
+  }
+
+  /* 1. Steps fade in once as they scroll into view (data-reveal comes from useStepReveal). */
+  .case-workbench:not(.embedded) [data-reveal='pending'] {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+
+  .case-workbench:not(.embedded) [data-reveal='in'] {
+    transition:
+      opacity 320ms var(--ease-out-soft),
+      transform 320ms var(--ease-out-soft);
+    transition-delay: calc(var(--reveal-i, 0) * 45ms);
+  }
+
+  /* 2 and 3. Serial number, title and row backdrop follow hover and focus. */
+  .case-workbench:not(.embedded) .step-badge {
+    transition: transform 220ms var(--ease-out-soft);
+  }
+
+  .case-workbench:not(.embedded) .step-badge::after {
+    transform: scale(0.85);
+    transition:
+      opacity 220ms ease,
+      transform 220ms var(--ease-out-soft);
+  }
+
+  .case-workbench:not(.embedded) .fixed-step:focus-within .step-badge::after {
+    transform: scale(1);
+  }
+
+  .case-workbench:not(.embedded) .fixed-step:focus-within .step-badge {
+    transform: translateY(-1px);
+  }
+
+  .case-workbench:not(.embedded) .fixed-step::before {
+    transition: opacity 220ms ease;
+  }
+
+  .case-workbench:not(.embedded) .step-description > h3 {
+    transition: transform 220ms var(--ease-out-soft);
+  }
+
+  .case-workbench:not(.embedded) .fixed-step:focus-within .step-description > h3 {
+    transform: translateX(2px);
+  }
+
+  @media (hover: hover) {
+    .case-workbench:not(.embedded) .fixed-step:hover .step-badge::after {
+      transform: scale(1);
+    }
+
+    .case-workbench:not(.embedded) .fixed-step:hover .step-badge {
+      transform: translateY(-1px);
+    }
+
+    .case-workbench:not(.embedded) .fixed-step:hover .step-description > h3 {
+      transform: translateX(2px);
+    }
+  }
+
+  /* 4. Ticking a step. Un-ticking only fades back, it never flashes. */
+  .case-workbench:not(.embedded) .check-box > input {
+    transition: border-color 140ms ease;
+  }
+
+  .case-workbench:not(.embedded) .check-tick {
+    transform: scale(0.6);
+    transition:
+      opacity 140ms ease,
+      transform 220ms cubic-bezier(0.3, 1.4, 0.5, 1);
+  }
+
+  .case-workbench:not(.embedded) .check-box > input:checked + .check-tick {
+    transform: scale(1);
+  }
+
+  .case-workbench:not(.embedded) .step-check.is-flash::before {
+    animation: wb-flash 700ms ease;
+  }
+
+  /* 5. Triangles turn and the opened content fades in. */
+  .case-workbench:not(.embedded) details > summary::before {
+    transition: transform 220ms var(--ease-out-soft);
+  }
+
+  .case-workbench:not(.embedded) details[open] > summary ~ * {
+    animation: wb-drop 220ms var(--ease-out-soft) backwards;
+  }
+
+  /* 6. The new tab panel rises in; tabs shrink a little while pressed. */
+  .case-workbench:not(.embedded) .wb-panel-in {
+    animation: wb-in 260ms var(--ease-out-soft) backwards;
+  }
+
+  .case-workbench:not(.embedded) [role='tablist'] > button {
+    transition: transform 90ms ease;
+  }
+
+  .case-workbench:not(.embedded) [role='tablist'] > button:active {
+    transform: scale(0.97);
+  }
+
+  /* 7. Buttons and links: add transform to the property list the utilities already set. */
+  .case-workbench:not(.embedded) :is(.btn-primary, .btn-secondary) {
+    transition-property: color, background-color, border-color, transform;
+    transition-duration: 150ms, 150ms, 150ms, 90ms;
+  }
+
+  .case-workbench:not(.embedded) :is(.btn-primary, .btn-secondary):active:not(:disabled) {
+    transform: scale(0.97);
+  }
+
+  .case-workbench:not(.embedded) .parallel-entry > .btn-secondary svg {
+    transition: transform 220ms var(--ease-out-soft);
+  }
+
+  .case-workbench:not(.embedded) a:has(> .edit-link-text) {
+    text-decoration: none;
+  }
+
+  .case-workbench:not(.embedded) .edit-link-text::after {
+    content: '';
+    position: absolute;
+    inset: auto 0 -1px;
+    height: 1px;
+    background: currentcolor;
+    opacity: 0.35;
+    pointer-events: none;
+    transition: opacity 200ms ease;
+  }
+
+  .case-workbench:not(.embedded) a:is(:hover, :focus-visible) > .edit-link-text::after {
+    opacity: 1;
+  }
+
+  .case-workbench:not(.embedded) .back-link::before {
+    transition: transform 220ms var(--ease-out-soft);
+  }
+
+  @media (hover: hover) {
+    .case-workbench:not(.embedded) .btn-primary:hover:not(:disabled, :active) {
+      transform: translateY(-1px);
+    }
+
+    .case-workbench:not(.embedded) .parallel-entry > .btn-secondary:hover svg {
+      transform: translateX(2px);
+    }
+
+    .case-workbench:not(.embedded) .back-link:hover::before {
+      transform: translateX(-3px);
+    }
+
+    /* 9. Sidebar cards. */
+    .case-workbench:not(.embedded) .workbench-sidebar > * {
+      transition: transform 220ms var(--ease-out-soft);
+    }
+
+    .case-workbench:not(.embedded) .workbench-sidebar > *:hover {
+      transform: translateY(-1px);
+    }
+  }
+
+  /* 8. First entry, top to bottom. */
+  .case-workbench:not(.embedded) > .back-link,
+  .case-workbench:not(.embedded) > .page-intro,
+  .case-workbench:not(.embedded) > .case-meta,
+  .case-workbench:not(.embedded) > .case-edit-actions,
+  .case-workbench:not(.embedded) > .basic-data-row,
+  .case-workbench:not(.embedded) > .parallel-entry,
+  .case-workbench:not(.embedded) .workbench-content > [role='tablist'],
+  .case-workbench:not(.embedded) .workbench-sidebar > * {
+    animation: wb-in 300ms var(--ease-out-soft) calc(var(--enter-i, 0) * 50ms) backwards;
+  }
+
+  .case-workbench:not(.embedded) > .page-intro {
+    --enter-i: 1;
+  }
+
+  .case-workbench:not(.embedded) > .case-meta {
+    --enter-i: 2;
+  }
+
+  .case-workbench:not(.embedded) > .case-edit-actions {
+    --enter-i: 3;
+  }
+
+  .case-workbench:not(.embedded) > .basic-data-row {
+    --enter-i: 4;
+  }
+
+  .case-workbench:not(.embedded) > .parallel-entry {
+    --enter-i: 5;
+  }
+
+  .case-workbench:not(.embedded) .workbench-content > [role='tablist'] {
+    --enter-i: 6;
+  }
+
+  .case-workbench:not(.embedded) .workbench-sidebar > * {
+    --enter-i: 7;
+  }
+}

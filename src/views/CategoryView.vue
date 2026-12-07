@@ -49,6 +49,8 @@ import {
   inputFields,
   missingOverviewFields,
 } from '@/workbench/overview'
+import { prefersReducedMotion } from '@/composables/usePointerMotion'
+import { useStepReveal } from '@/composables/useStepReveal'
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import {
   onBeforeRouteLeave,
@@ -115,6 +117,18 @@ const visibleSteps = computed(() =>
   category.value ? composeSteps(category.value, selectedVariants.value) : [],
 )
 const parallelWork = computed(() => parallelSteps(visibleSteps.value))
+const reveal = useStepReveal(workbench, () => !props.embedded)
+watch([visibleSteps, tab], () => void nextTick(reveal.observe))
+// Visual only: the label of a step that was just ticked flashes once.
+const flashedStepId = ref('')
+let flashTimer = 0
+function flashDone(stepId: string, event: Event) {
+  window.clearTimeout(flashTimer)
+  flashedStepId.value = ''
+  if (!(event.target as HTMLInputElement).checked || prefersReducedMotion()) return
+  flashedStepId.value = stepId
+  flashTimer = window.setTimeout(() => (flashedStepId.value = ''), 760)
+}
 const handledSteps = ref<string[]>([])
 const handledCount = computed(
   () => parallelWork.value.filter((step) => handledSteps.value.includes(step.id)).length,
@@ -681,6 +695,7 @@ onBeforeRouteLeave(requestLeave)
 onBeforeRouteUpdate((to, from) => (to.params.id !== from.params.id ? requestLeave() : true))
 onMounted(() => window.addEventListener('beforeunload', beforeUnload))
 onUnmounted(() => {
+  window.clearTimeout(flashTimer)
   window.removeEventListener('beforeunload', beforeUnload)
   finishLeave(false)
   clearDraft()
@@ -754,7 +769,7 @@ defineExpose({ requestLeave, scrollToWorkbench })
       <RouterLink
         v-if="!embedded"
         to="/categories"
-        class="focus-control mb-4 inline-flex text-sm text-stone-600 hover:text-ink"
+        class="back-link focus-control mb-4 inline-flex text-sm text-stone-600 hover:text-ink"
       >
         回到全部流程
       </RouterLink>
@@ -954,7 +969,10 @@ defineExpose({ requestLeave, scrollToWorkbench })
           <section
             v-if="tab === 'steps'"
             id="panel-steps"
-            :class="{ 'case-panel-in': embedded && tabChanged }"
+            :class="{
+              'case-panel-in': embedded && tabChanged,
+              'wb-panel-in': !embedded && tabChanged,
+            }"
             role="tabpanel"
             aria-labelledby="tab-steps"
             class="rounded-2xl border border-edge bg-surface px-5 py-5 shadow-card"
@@ -972,10 +990,14 @@ defineExpose({ requestLeave, scrollToWorkbench })
                 v-for="(step, index) in visibleSteps"
                 :key="step.id"
                 :data-field-step-id="step.id"
+                :data-reveal="reveal.state(step.id)"
                 class="fixed-step flex gap-4 border-b border-edge py-5"
                 :style="
-                  embedded ? { '--step-delay': `${260 + Math.min(index, 5) * 55}ms` } : undefined
+                  embedded
+                    ? { '--step-delay': `${260 + Math.min(index, 5) * 55}ms` }
+                    : { '--reveal-i': reveal.delayIndex(step.id) }
                 "
+                @focusin="reveal.show(step.id)"
                 :class="{
                   'bg-tone-ok': !step.canRunInParallel && completedSteps.includes(step.id),
                   'parallel-step': step.canRunInParallel,
@@ -983,7 +1005,8 @@ defineExpose({ requestLeave, scrollToWorkbench })
               >
                 <div class="flex w-8 flex-col items-center">
                   <span
-                    class="flex h-8 w-8 items-center justify-center rounded-control bg-accent-soft text-xs font-semibold text-accent-ink"
+                    class="step-badge flex h-8 w-8 items-center justify-center rounded-control bg-accent-soft text-xs font-semibold text-accent-ink"
+                    :data-n="String(index + 1).padStart(2, '0')"
                   >
                     {{ String(index + 1).padStart(2, '0') }}
                   </span>
@@ -1012,32 +1035,40 @@ defineExpose({ requestLeave, scrollToWorkbench })
                       :aria-label="`編輯此步驟：${step.title ?? step.body}`"
                       class="focus-control mt-2 inline-block text-sm text-accent-ink underline"
                     >
-                      編輯此步驟
+                      <span class="edit-link-text">編輯此步驟</span>
                     </RouterLink>
                     <label
                       v-if="step.canRunInParallel"
-                      class="mt-2 inline-flex cursor-pointer items-center gap-2 text-sm text-ink"
+                      class="step-check mt-2 inline-flex cursor-pointer items-center gap-2 text-sm text-ink"
                     >
-                      <input
-                        v-model="handledSteps"
-                        type="checkbox"
-                        :value="step.id"
-                        :aria-label="`${step.title ?? step.body}：本次已處理`"
-                        class="focus-control h-4 w-4"
-                      />
+                      <span class="check-box">
+                        <input
+                          v-model="handledSteps"
+                          type="checkbox"
+                          :value="step.id"
+                          :aria-label="`${step.title ?? step.body}：本次已處理`"
+                          class="focus-control h-4 w-4"
+                        />
+                        <span class="check-tick" aria-hidden="true"></span>
+                      </span>
                       本次已處理
                     </label>
                     <label
                       v-else
-                      class="mt-2 inline-flex cursor-pointer items-center gap-2 text-sm text-ink"
+                      class="step-check mt-2 inline-flex cursor-pointer items-center gap-2 text-sm text-ink"
+                      :class="{ 'is-flash': flashedStepId === step.id }"
                     >
-                      <input
-                        v-model="completedSteps"
-                        type="checkbox"
-                        :value="step.id"
-                        :aria-label="`${step.title ?? step.body}：已完成`"
-                        class="focus-control h-4 w-4"
-                      />
+                      <span class="check-box">
+                        <input
+                          v-model="completedSteps"
+                          type="checkbox"
+                          :value="step.id"
+                          :aria-label="`${step.title ?? step.body}：已完成`"
+                          class="focus-control h-4 w-4"
+                          @change="flashDone(step.id, $event)"
+                        />
+                        <span class="check-tick" aria-hidden="true"></span>
+                      </span>
                       已完成
                     </label>
                     <details class="step-instructions mt-2 text-xs text-ink-muted">
@@ -1109,7 +1140,10 @@ defineExpose({ requestLeave, scrollToWorkbench })
           <section
             v-else
             id="panel-overview"
-            :class="{ 'case-panel-in': embedded && tabChanged }"
+            :class="{
+              'case-panel-in': embedded && tabChanged,
+              'wb-panel-in': !embedded && tabChanged,
+            }"
             role="tabpanel"
             aria-labelledby="tab-overview"
             class="rounded-2xl border border-edge bg-surface px-5 py-5 shadow-card"

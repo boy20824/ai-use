@@ -2,7 +2,9 @@ import { expect, it } from 'vitest'
 import { readFileSync } from 'node:fs'
 
 const css = readFileSync('src/style.css', 'utf8')
-const block = css.slice(css.indexOf('Edit-category page motion'))
+const fromEdit = css.slice(css.indexOf('Edit-category page motion'))
+// The workbench page has its own block after this one and its own test.
+const block = fromEdit.slice(0, fromEdit.indexOf('Case workbench page motion'))
 const motion = block.slice(block.indexOf('@media (prefers-reduced-motion: no-preference)'))
 const motionOnly = motion.slice(0, motion.indexOf('/* Resting look'))
 
