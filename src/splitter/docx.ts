@@ -8,6 +8,7 @@ import {
   isOriginalLayout,
   ORIGINAL_LAYOUT,
   pageGeometry,
+  supportedLayout,
   type Layout,
 } from './layout'
 
@@ -174,7 +175,7 @@ export async function createDocx(options: DocxOptions): Promise<Uint8Array<Array
   })
   active()
   if (sizes.length !== options.total) throw new Error('切片數量不符，請重新產出。')
-  const layout = options.layout ?? ORIGINAL_LAYOUT
+  const layout = supportedLayout(options.layout ?? ORIGINAL_LAYOUT)
   const original = isOriginalLayout(layout)
   const grid = chooseGrid(layout.perPage, layout.orientation, sizes)
   const cell = cellSize(layout, grid)

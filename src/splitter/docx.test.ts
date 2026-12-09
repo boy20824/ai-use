@@ -158,10 +158,7 @@ describe('local screenshot Word addon with the supplied Mock template', () => {
   })
   it.each<[PerPage, Orientation, number, number]>([
     [3, 'portrait', 1, 3],
-    [4, 'landscape', 2, 2],
     [4, 'portrait', 2, 2],
-    [6, 'landscape', 3, 2],
-    [6, 'portrait', 2, 3],
   ])(
     'packs %i per %s page into fitted, fixed-height cells',
     async (perPage, orientation, cols, rows) => {

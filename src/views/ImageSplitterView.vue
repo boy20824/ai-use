@@ -50,7 +50,7 @@ const layout = computed(() => ({
   orientation: orientationFor(perPage.value),
 }))
 const orientationLabels = { landscape: '橫式', portrait: '直式' }
-const pageOptions = [3, 4, 6] as const
+const pageOptions = [3, 4] as const
 const cropLabels = { cropLeft: '左側裁掉 px', cropRight: '右側裁掉 px' }
 const sliceSizes = computed(() =>
   images.value.flatMap((image) => {

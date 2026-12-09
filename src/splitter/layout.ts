@@ -1,4 +1,4 @@
-export type PerPage = 3 | 4 | 6
+export type PerPage = 3 | 4
 export type Orientation = 'landscape' | 'portrait'
 export interface Layout {
   perPage: PerPage
@@ -14,7 +14,7 @@ interface Grid {
 }
 
 export function orientationFor(perPage: PerPage): Orientation {
-  return perPage === 6 ? 'portrait' : 'landscape'
+  return perPage === 3 ? 'landscape' : 'portrait'
 }
 
 export const ORIGINAL_LAYOUT = { perPage: 3, orientation: orientationFor(3) } as const
@@ -43,10 +43,15 @@ const grids: Record<PerPage, Grid[]> = {
     { cols: 2, rows: 2 },
     { cols: 1, rows: 4 },
   ],
-  6: [
-    { cols: 3, rows: 2 },
-    { cols: 2, rows: 3 },
-  ],
+}
+
+// The six-up option was removed (prints too small); anything other than 3 falls back to 4-up portrait.
+export function supportedLayout(layout: { perPage: number; orientation?: Orientation }): Layout {
+  return layout.perPage === 3 && layout.orientation !== 'portrait'
+    ? { perPage: 3, orientation: 'landscape' }
+    : layout.perPage === 3
+      ? { perPage: 3, orientation: 'portrait' }
+      : { perPage: 4, orientation: 'portrait' }
 }
 
 export function isOriginalLayout({ perPage, orientation }: Layout) {
@@ -117,13 +122,10 @@ export function chooseGrid(
   sliceSizes: readonly Size[],
 ) {
   const layout = { perPage, orientation }
+  // Four-up portrait is always two on top, two below.
+  if (perPage === 4 && orientation === 'portrait') return { cols: 2, rows: 2 }
   let best = grids[perPage][0]
-  if (
-    isOriginalLayout(layout) ||
-    (perPage === 6 && orientation === 'landscape') ||
-    !sliceSizes.length
-  )
-    return { ...best }
+  if (isOriginalLayout(layout) || !sliceSizes.length) return { ...best }
   let bestScale = 0
   for (const grid of grids[perPage]) {
     const cell = cellSize(layout, grid)
