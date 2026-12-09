@@ -170,7 +170,7 @@ describe('local multi-image splitter DOM', () => {
       )!
     const summary = () => host.querySelector('.splitter-word-summary')!.textContent
     const hint = () => host.querySelector('#splitter-word-hint')!.textContent
-    await upload([fixture('fake-layout.png', 4, 6 * 1792 + 11)])
+    await upload([fixture('fake-layout.png', 4, 6 * 1792 + 800)])
     expect(host.querySelector('input[name="splitter-orientation"]')).toBeNull()
     expect([...host.querySelectorAll('legend')].map((legend) => legend.textContent)).not.toContain(
       '紙張方向',
@@ -326,7 +326,7 @@ describe('local multi-image splitter DOM', () => {
     ])
   })
   it('downloads Word from locally exported PNGs in source order and recovers after template failure', async () => {
-    await upload([fixture('fake-word-A.png'), fixture('fake-word-B.png', 9, 1793)])
+    await upload([fixture('fake-word-A.png'), fixture('fake-word-B.png', 9, 2492)])
     const input = host.querySelector<HTMLInputElement>('#splitter-victim-name')!
     input.value = '王小明(Mock)'
     input.dispatchEvent(new Event('input', { bubbles: true }))
@@ -356,7 +356,7 @@ describe('local multi-image splitter DOM', () => {
       { width: 8, height: 1792 },
       { width: 8, height: 1792 },
       { width: 9, height: 1792 },
-      { width: 9, height: 1 },
+      { width: 9, height: 700 },
     ])
     expect(fetchTemplate.mock.calls).toEqual([
       ['/templates/scam-screenshots-template.docx', { mode: 'same-origin' }],
@@ -364,7 +364,7 @@ describe('local multi-image splitter DOM', () => {
     expect(host.querySelector('[role=alert]')).toBeNull()
   })
   it('adds multiple picker and dropped images, reorders, exports batch/ZIP in current order, and saves synthetic DOM evidence', async () => {
-    await upload([fixture('fake-A.png'), fixture('fake-B.png', 9, 1793)])
+    await upload([fixture('fake-A.png'), fixture('fake-B.png', 9, 2492)])
     await upload([fixture('fake-C.png', 10, 4)], true)
     expect(host.querySelectorAll('[data-source]').length).toBe(3)
     await click('上移 fake-B.png')
@@ -399,7 +399,7 @@ describe('local multi-image splitter DOM', () => {
     ])
     expect(dimensions(await zip.file('001/002.png')!.async('uint8array'))).toEqual({
       width: 9,
-      height: 1,
+      height: 700,
     })
     expect(dimensions(await zip.file('003/001.png')!.async('uint8array'))).toEqual({
       width: 10,
@@ -441,8 +441,8 @@ describe('local multi-image splitter DOM', () => {
     const configured = server.match(/imgSrc:\s*(\[[^\]]*\])/)?.[1]
     expect(configured).toBeTruthy()
     expect(JSON.parse(configured!)).toEqual(["'self'"])
-    await upload([fixture('fake-csp.png', 828, 4000)])
-    expect(host.querySelectorAll('.splitter-source canvas')).toHaveLength(2)
+    await upload([fixture('fake-csp.png', 828, 4300)])
+    expect(host.querySelectorAll('.splitter-source canvas')).toHaveLength(3)
     expect(host.querySelectorAll('.splitter-thumbnail canvas')).toHaveLength(3)
     expect(
       host.querySelectorAll('img, [src], [srcset], [poster], object, embed, image'),
@@ -462,7 +462,7 @@ describe('local multi-image splitter DOM', () => {
     ).toEqual([
       ['0', '1792'],
       ['1792', '3584'],
-      ['3584', '4000'],
+      ['3584', '4300'],
     ])
     await click('移除 fake-csp.png')
     await click('確定')
@@ -619,5 +619,51 @@ describe('local multi-image splitter DOM', () => {
     await router.push('/image-splitter')
     expect(router.currentRoute.value.name).toBe('login')
     expect(router.currentRoute.value.query.redirect).toBe('/image-splitter')
+  })
+  it('decides each image of a mixed upload on its own and lets the 切割 toggle override it', async () => {
+    await upload([
+      fixture('fake-phone.png', 117, 253),
+      fixture('fake-chat.png', 117, 900),
+      fixture('fake-bank.png', 108, 192),
+    ])
+    const rows = () => [...host.querySelectorAll('[data-source]')]
+    const small = (name: string) =>
+      host.querySelector(`[data-source="${name}"] .splitter-select small`)!.textContent
+    const toggle = (name: string) =>
+      host.querySelector<HTMLInputElement>(`input[type="checkbox"][aria-label="切割 ${name}"]`)!
+    expect(rows()).toHaveLength(3)
+    expect(small('fake-phone.png')).toContain('1 片')
+    expect(small('fake-bank.png')).toContain('1 片')
+    expect(small('fake-chat.png')).toContain('1 片')
+    expect(toggle('fake-phone.png').checked).toBe(false)
+    expect(toggle('fake-phone.png').disabled).toBe(true) // shorter than one slice: nothing to cut
+    await upload([fixture('fake-line.png', 1170, 9000)])
+    expect(small('fake-line.png')).toContain('5 片')
+    expect(toggle('fake-line.png').checked).toBe(true)
+    expect(toggle('fake-line.png').getAttribute('type')).toBe('checkbox')
+    toggle('fake-line.png').click()
+    await nextTick()
+    expect(small('fake-line.png')).toContain('1 片')
+    expect(toggle('fake-line.png').checked).toBe(false)
+    toggle('fake-line.png').click()
+    await nextTick()
+    expect(small('fake-line.png')).toContain('5 片')
+    expect(toggle('fake-line.png').checked).toBe(true)
+  })
+  it('lets a single screenshot be cut by hand with the toggle', async () => {
+    await upload([fixture('fake-phone2.png', 1170, 2532)])
+    const toggle = () =>
+      host.querySelector<HTMLInputElement>(
+        'input[type="checkbox"][aria-label="切割 fake-phone2.png"]',
+      )!
+    const small = () => host.querySelector('[data-source] .splitter-select small')!.textContent
+    expect(small()).toContain('1 片')
+    expect(toggle().disabled).toBe(false)
+    toggle().click()
+    await nextTick()
+    expect(small()).toContain('2 片')
+    toggle().click()
+    await nextTick()
+    expect(small()).toContain('1 片')
   })
 })

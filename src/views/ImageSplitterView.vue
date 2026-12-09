@@ -8,7 +8,8 @@ import {
   clampCrop,
   cropLimit,
   cropWidth,
-  defaultCuts,
+  autoCuts,
+  forcedCuts,
   readDimensions,
   LIMITS,
   makeZip,
@@ -191,7 +192,7 @@ async function addFiles(files: File[]) {
           file,
           width,
           height,
-          cuts: defaultCuts(height),
+          cuts: autoCuts(width, height),
         }
         images.value = [...images.value, image]
         selected.value ??= image.id
@@ -246,7 +247,14 @@ function reset() {
   releaseDownloads()
   const id = current.value.id
   images.value = images.value.map((item) =>
-    item.id === id ? { ...item, cuts: defaultCuts(item.height) } : item,
+    item.id === id ? { ...item, cuts: autoCuts(item.width, item.height) } : item,
+  )
+}
+function toggleCut(id: number, cut: boolean) {
+  if (busy.value) return
+  releaseDownloads()
+  images.value = images.value.map((item) =>
+    item.id === id ? { ...item, cuts: cut ? forcedCuts(item.width, item.height) : [] } : item,
   )
 }
 function applyCrop(crop: ReturnType<typeof clampCrop>, all = false) {
@@ -538,6 +546,18 @@ async function exportWord() {
               >
                 移除
               </button>
+              <label class="splitter-cut-toggle">
+                <input
+                  type="checkbox"
+                  :checked="image.cuts.length > 0"
+                  :disabled="
+                    busy || (!image.cuts.length && !forcedCuts(image.width, image.height).length)
+                  "
+                  :aria-label="`切割 ${image.name}`"
+                  @change="toggleCut(image.id, ($event.target as HTMLInputElement).checked)"
+                />
+                切割
+              </label>
             </div>
           </li>
         </ol>
@@ -759,6 +779,13 @@ async function exportWord() {
 .splitter-select[aria-pressed='true'] {
   background: var(--color-accent-soft);
   color: var(--color-accent);
+}
+.splitter-cut-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  padding: 0 6px;
 }
 .splitter-select small {
   display: block;
