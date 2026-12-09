@@ -1,6 +1,15 @@
 import JSZip from 'jszip'
 
 const SLICE_HEIGHT = 1792
+// Automatic cutting: an image is "single" (Facebook page, bank screen, plain phone screenshot)
+// below this height/width ratio and stays whole; at or above it, it is a long chat scroll and is cut.
+export const SINGLE_SHOT_MAX_RATIO = 2.5
+// Slice height follows the width (about 1.6 x width, the old 1792 for 1120-1170 px wide images),
+// never below the old fixed 1792 so narrow images keep their previous slice size.
+export const SLICE_HEIGHT_PER_WIDTH = 1.6
+export const MIN_SLICE_HEIGHT = SLICE_HEIGHT
+// A last slice shorter than this share of a normal slice is merged into the previous one.
+export const MIN_LAST_SLICE_SHARE = 0.3
 export const LIMITS = { fileBytes: 200 * 1024 ** 2 }
 // Bound application-owned decode/canvas/RGBA buffers; browser codecs may decode more internally.
 const BAND_BYTES = 16 * 1024 ** 2
@@ -54,6 +63,23 @@ export function defaultCuts(height: number) {
     { length: Math.floor((height - 1) / SLICE_HEIGHT) },
     (_, i) => (i + 1) * SLICE_HEIGHT,
   )
+}
+export function isLongScreenshot(width: number, height: number) {
+  return width > 0 && height / width >= SINGLE_SHOT_MAX_RATIO
+}
+export function sliceHeightFor(width: number) {
+  return Math.max(MIN_SLICE_HEIGHT, Math.round(width * SLICE_HEIGHT_PER_WIDTH))
+}
+// Cuts for an image that is cut, whatever its shape (used by the 切割 toggle).
+export function forcedCuts(width: number, height: number) {
+  const step = sliceHeightFor(width)
+  const cuts = Array.from({ length: Math.floor((height - 1) / step) }, (_, i) => (i + 1) * step)
+  if (cuts.length && height - cuts[cuts.length - 1] < step * MIN_LAST_SLICE_SHARE) cuts.pop()
+  return cuts
+}
+// Automatic default: single screenshots stay whole, long ones are cut.
+export function autoCuts(width: number, height: number) {
+  return isLongScreenshot(width, height) ? forcedCuts(width, height) : []
 }
 export function moveCut(cuts: number[], index: number, value: number, height: number) {
   const next = [...cuts]

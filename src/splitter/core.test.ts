@@ -5,6 +5,12 @@ import { createHash } from 'node:crypto'
 import JSZip from 'jszip'
 import { format } from 'prettier'
 import {
+  autoCuts,
+  forcedCuts,
+  isLongScreenshot,
+  MIN_LAST_SLICE_SHARE,
+  SINGLE_SHOT_MAX_RATIO,
+  sliceHeightFor,
   batch,
   checkDimensions,
   clampCrop,
@@ -278,5 +284,49 @@ describe('source row splitting and real PNG pipeline', () => {
         return pixels(2, 100)
       },
     )
+  })
+})
+
+describe('automatic cutting decision', () => {
+  it('keeps single screenshots whole and cuts long chat scrolls', () => {
+    expect(SINGLE_SHOT_MAX_RATIO).toBe(2.5)
+    expect(autoCuts(1170, 2532)).toEqual([]) // plain iPhone screenshot
+    expect(autoCuts(1080, 2400)).toEqual([]) // Android screenshot
+    expect(autoCuts(1080, 1920)).toEqual([]) // bank account screen
+    expect(autoCuts(3000, 800)).toEqual([]) // wide image
+    expect(autoCuts(1170, 9000).length).toBeGreaterThan(1) // long LINE scroll
+  })
+  it('decides exactly at the 2.5 boundary: below stays whole, at or above is cut', () => {
+    expect(isLongScreenshot(1000, 2499)).toBe(false)
+    expect(isLongScreenshot(1000, 2500)).toBe(true)
+    expect(autoCuts(1000, 2499)).toEqual([])
+    expect(autoCuts(1000, 2500)).toEqual([1792]) // remainder 708 of a 1792 slice is above 30%
+  })
+  it('makes slices proportional to width, never below the old 1792', () => {
+    expect(sliceHeightFor(1125)).toBe(1800)
+    expect(sliceHeightFor(1120)).toBe(1792)
+    expect(sliceHeightFor(1170)).toBe(1872)
+    expect(sliceHeightFor(750)).toBe(1792)
+    expect(sliceHeightFor(2000)).toBe(3200)
+    expect(autoCuts(1170, 9000)).toEqual([1872, 3744, 5616, 7488])
+  })
+  it('merges a tiny last slice into the previous one instead of leaving a sliver', () => {
+    expect(MIN_LAST_SLICE_SHARE).toBe(0.3)
+    const step = sliceHeightFor(1170)
+    expect(autoCuts(1170, step * 4 + 10)).toEqual([step, step * 2, step * 3])
+    // exactly 30% of a slice stays its own slice
+    const edge = Math.ceil(step * 0.3)
+    expect(autoCuts(1170, step * 4 + edge)).toEqual([step, step * 2, step * 3, step * 4])
+    for (const height of [3000, 5000, 9000, 20000, 33333]) {
+      const segments = slices(height, autoCuts(1170, height))
+      const last = segments.at(-1)!
+      if (segments.length > 1) expect(last.end - last.start).toBeGreaterThanOrEqual(step * 0.3)
+      expect(segments.at(-1)!.end).toBe(height)
+    }
+  })
+  it('forced cuts (the 切割 toggle) apply to any shape that is taller than one slice', () => {
+    expect(forcedCuts(1170, 2532)).toEqual([1872])
+    expect(forcedCuts(1170, 1800)).toEqual([])
+    expect(forcedCuts(1170, 2532)).not.toEqual(autoCuts(1170, 2532))
   })
 })
