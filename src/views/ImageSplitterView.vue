@@ -32,7 +32,7 @@ import {
   type PerPage,
 } from '@/splitter/layout'
 import { createPreviewRenderer, type PreviewState, type PreviewTarget } from '@/splitter/preview'
-import { computed, onBeforeUnmount, ref, shallowRef, watchPostEffect } from 'vue'
+import { computed, nextTick, onBeforeUnmount, ref, shallowRef, watch, watchPostEffect } from 'vue'
 
 const victimName = ref('')
 const nameError = computed(() => victimNameError(victimName.value))
@@ -81,6 +81,7 @@ const previewMessage = ref('')
 const preview = createPreviewRenderer((state, message) => {
   previewState.value = state
   previewMessage.value = message
+  if (state === 'ready' || state === 'error') void nextTick(fadeDrawn)
 })
 watchPostEffect(() => {
   const image = current.value
@@ -109,7 +110,62 @@ function releaseDownloads() {
   for (const url of downloadUrls) URL.revokeObjectURL(url)
   downloadUrls.clear()
 }
+// Motion only: nothing here touches files, cuts or exports.
+const dragging = ref(false)
+const dropped = ref(false)
+let dragDepth = 0
+let droppedTimer: ReturnType<typeof setTimeout> | undefined
+const staggerStep = (index: number) => Math.min(index, 5)
+const statusEl = ref<HTMLElement>()
+const summaryEl = ref<HTMLElement>()
+const summaryKey = computed(() => (wordSummary.value ? JSON.stringify(wordSummary.value) : ''))
+function hasFiles(event: DragEvent) {
+  return Array.from(event.dataTransfer?.types ?? []).includes('Files')
+}
+function dragEnter(event: DragEvent) {
+  if (busy.value || !hasFiles(event)) return
+  dragDepth++
+  dragging.value = true
+}
+function dragOver(event: DragEvent) {
+  if (!busy.value && hasFiles(event)) dragging.value = true
+}
+function dragLeave() {
+  dragDepth = Math.max(0, dragDepth - 1)
+  if (!dragDepth) dragging.value = false
+}
+function endDrag() {
+  const wasDragging = dragging.value
+  dragDepth = 0
+  dragging.value = false
+  if (!wasDragging) return
+  dropped.value = true
+  clearTimeout(droppedTimer)
+  droppedTimer = setTimeout(() => (dropped.value = false), 520)
+}
+function replay(element?: HTMLElement) {
+  if (!element) return
+  element.classList.remove('is-swap')
+  void element.offsetWidth
+  element.classList.add('is-swap')
+}
+watch(status, () => replay(statusEl.value), { flush: 'post' })
+watch(summaryKey, () => replay(summaryEl.value), { flush: 'post' })
+// Thumbnails fade in once they are drawn, not while still blank.
+function fadeDrawn() {
+  if (previewState.value !== 'ready' && previewState.value !== 'error') return
+  for (const canvas of sliceCanvases.value)
+    if (canvas.width && !canvas.hasAttribute('data-faded')) canvas.setAttribute('data-faded', '')
+}
+watch(
+  selected,
+  () => {
+    for (const canvas of sliceCanvases.value) canvas.removeAttribute('data-faded')
+  },
+  { flush: 'post' },
+)
 onBeforeUnmount(() => {
+  clearTimeout(droppedTimer)
   alive = false
   generation++
   preview.dispose()
@@ -157,6 +213,7 @@ function choose(event: Event) {
   target.value = ''
 }
 function drop(event: DragEvent) {
+  endDrag()
   void addFiles(Array.from(event.dataTransfer?.files ?? []))
 }
 function move(index: number, offset: number) {
@@ -326,15 +383,25 @@ async function exportWord() {
   </ConfirmDialog>
   <section class="splitter-page" :aria-busy="busy">
     <PageIntro
+      class="mx-sec"
+      style="--s: 0"
       title="詐騙訊息切割截圖"
       description="多張長截圖，依序切成方便檢視的 PNG。所有圖片僅於本機瀏覽器處理，不上傳、不儲存。"
     />
-    <div class="splitter-note">
+    <div class="splitter-note mx-sec" style="--s: 1">
       預設每片 1792 個來源像素，末片保留實際高度；預設保留原寬，也可左右裁切。PNG
       不縮放、不補白，不避開訊息。 可拖動切線，或聚焦切線以方向鍵調整
       1px（Shift：10px，Home／End：可用範圍邊界）。
     </div>
-    <div class="splitter-upload" @dragover.prevent @drop.prevent="drop">
+    <div
+      class="splitter-upload mx-sec"
+      :class="{ 'is-dragover': dragging, 'is-dropped': dropped }"
+      style="--s: 2"
+      @dragenter="dragEnter"
+      @dragover.prevent="dragOver"
+      @dragleave="dragLeave"
+      @drop.prevent="drop"
+    >
       <button class="btn-primary" :disabled="busy" @click="input?.click()">選擇多張圖片</button>
       <input
         ref="input"
@@ -354,17 +421,27 @@ async function exportWord() {
         PNG。</small
       >
     </div>
-    <p role="status" class="splitter-status">{{ status }}</p>
+    <p ref="statusEl" role="status" class="splitter-status mx-sec" style="--s: 3">
+      {{ status }}
+    </p>
     <p v-if="error" role="alert" class="splitter-error">{{ error }}</p>
-    <div class="splitter-actions">
-      <button class="btn-primary" :disabled="busy || !images.length" @click="exportImages('zip')">
-        依序下載 ZIP
+    <div class="splitter-actions mx-sec" style="--s: 4">
+      <button
+        class="btn-primary mx-sheen"
+        :disabled="busy || !images.length"
+        @click="exportImages('zip')"
+      >
+        依序下載 ZIP<span class="mx-gloss" aria-hidden="true"></span>
       </button>
-      <button class="btn-secondary" :disabled="busy || !images.length" @click="exportImages('all')">
-        依序下載所有 PNG
+      <button
+        class="btn-secondary mx-sheen"
+        :disabled="busy || !images.length"
+        @click="exportImages('all')"
+      >
+        依序下載所有 PNG<span class="mx-gloss" aria-hidden="true"></span>
       </button>
     </div>
-    <div class="splitter-word data-panel">
+    <div class="splitter-word data-panel mx-sec" style="--s: 5">
       <label for="splitter-victim-name">被害人姓名（必填）</label>
       <input
         id="splitter-victim-name"
@@ -387,7 +464,7 @@ async function exportWord() {
           </label>
         </fieldset>
       </fieldset>
-      <div v-if="wordSummary" class="splitter-word-summary" aria-live="polite">
+      <div v-if="wordSummary" ref="summaryEl" class="splitter-word-summary" aria-live="polite">
         <p>每頁 {{ wordSummary.grid.cols }} 欄 × {{ wordSummary.grid.rows }} 列</p>
         <p>
           預計 {{ wordSummary.pages }} 頁（原版 {{ wordSummary.originalPages }} 頁，省
@@ -401,13 +478,13 @@ async function exportWord() {
         <p v-if="wordSummary.dpi < 110">文字可能偏小，建議調小切片高度或裁掉左右空白。</p>
       </div>
       <button
-        class="btn-primary"
+        class="btn-primary mx-sheen"
         :disabled="busy || !!wordHint"
         :aria-busy="busy"
         @click="exportWord"
       >
         <span v-if="busy" class="btn-spinner" aria-hidden="true"></span>
-        產出 Word
+        產出 Word<span class="mx-gloss" aria-hidden="true"></span>
       </button>
       <p id="splitter-word-hint">
         每頁依序放置 {{ perPage }} 張切片，使用 A4 {{ orientationLabels[layout.orientation] }}。
@@ -419,7 +496,12 @@ async function exportWord() {
       <aside class="splitter-list data-panel" aria-label="圖片處理順序">
         <h2>圖片順序</h2>
         <ol>
-          <li v-for="(image, index) in images" :key="image.id" :data-source="image.name">
+          <li
+            v-for="(image, index) in images"
+            :key="image.id"
+            :data-source="image.name"
+            :style="{ '--i': staggerStep(index) }"
+          >
             <button
               class="splitter-select"
               :aria-pressed="selected === image.id"
@@ -515,7 +597,11 @@ async function exportWord() {
         <SplitterSourcePreview :source="current" :disabled="busy" @adjust="adjust" />
         <h2>切片預覽與尺寸</h2>
         <ol class="splitter-slices">
-          <li v-for="(slice, index) in slices(current.height, current.cuts)" :key="index">
+          <li
+            v-for="(slice, index) in slices(current.height, current.cuts)"
+            :key="index"
+            :style="{ '--i': staggerStep(index) }"
+          >
             <div
               class="splitter-thumbnail"
               :style="{ aspectRatio: `${currentWidth} / ${slice.end - slice.start}` }"
@@ -535,12 +621,12 @@ async function exportWord() {
               <small>來源列 [{{ slice.start }}, {{ slice.end }})</small>
             </div>
             <button
-              class="btn-secondary"
+              class="btn-secondary mx-sheen"
               :disabled="busy"
               :aria-label="`下載 PNG（切片 ${index + 1}）`"
               @click="exportImages(index)"
             >
-              下載 PNG
+              下載 PNG<span class="mx-gloss" aria-hidden="true"></span>
             </button>
           </li>
         </ol>
@@ -720,6 +806,242 @@ async function exportWord() {
   }
   .splitter-thumbnail {
     width: 64px;
+  }
+}
+
+/* Motion layer: transform/opacity only, all of it inside no-preference. */
+.splitter-upload {
+  position: relative;
+  isolation: isolate;
+}
+.splitter-upload::before,
+.splitter-upload::after {
+  content: '';
+  position: absolute;
+  inset: -1px;
+  border-radius: 8px;
+  pointer-events: none;
+  opacity: 0;
+}
+.splitter-upload::before {
+  z-index: -1;
+  background: var(--color-surface-muted);
+}
+.splitter-upload::after {
+  border: 1.5px dashed var(--color-ink-strong);
+}
+.mx-sheen {
+  position: relative;
+  isolation: isolate;
+}
+.mx-gloss {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  overflow: hidden;
+  pointer-events: none;
+}
+.mx-gloss::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  transform: translateX(-120%);
+  background: linear-gradient(
+    105deg,
+    transparent 30%,
+    rgb(255 255 255 / 0.38) 50%,
+    transparent 70%
+  );
+}
+.btn-secondary .mx-gloss::after {
+  background: linear-gradient(105deg, transparent 30%, rgb(25 45 59 / 0.07) 50%, transparent 70%);
+}
+.splitter-page button {
+  position: relative;
+}
+.splitter-page button::before {
+  content: '';
+  position: absolute;
+  inset: -5px;
+  border-radius: 10px;
+  pointer-events: none;
+  opacity: 0;
+  border: 3px solid color-mix(in srgb, var(--color-focus) 22%, transparent);
+}
+.splitter-select::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 8px;
+  bottom: 8px;
+  width: 2px;
+  border-radius: 2px;
+  background: var(--color-ink-strong);
+  pointer-events: none;
+  opacity: 0;
+  transform: scaleY(0);
+}
+.splitter-select[aria-pressed='true']::after {
+  opacity: 1;
+  transform: scaleY(1);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  /* Page sections rise in one after another. */
+  .splitter-page > .mx-sec {
+    animation: mx-up 300ms var(--ease-out-soft) calc(var(--s) * 50ms) backwards;
+  }
+  /* Drop zone: hover tint, dark dashed breathing while a file is dragged over. */
+  .splitter-upload::before,
+  .splitter-upload::after {
+    transition: opacity 220ms var(--ease-out-soft);
+  }
+  .splitter-upload:hover::before {
+    opacity: 0.45;
+  }
+  .splitter-upload.is-dragover::before {
+    opacity: 1;
+  }
+  .splitter-upload.is-dragover::after {
+    opacity: 1;
+    animation: mx-breathe 1600ms ease-in-out infinite;
+  }
+  .splitter-upload > .btn-primary {
+    transition-property: color, background-color, border-color, opacity, transform;
+    transition-duration: 150ms, 150ms, 150ms, 150ms, 220ms;
+  }
+  .splitter-upload.is-dragover > .btn-primary {
+    transform: translateY(-2px);
+  }
+  .splitter-upload.is-dropped::before {
+    animation: mx-receive 520ms var(--ease-out-soft);
+  }
+  /* Image list and slice rows fade in one by one (stagger stops at the 6th). */
+  .splitter-list li {
+    animation: mx-up 280ms var(--ease-out-soft) calc(var(--i) * 60ms + 120ms) backwards;
+  }
+  .splitter-slices li {
+    animation: mx-up 280ms var(--ease-out-soft) calc(var(--i) * 90ms + 160ms) backwards;
+  }
+  .splitter-select::after {
+    transition:
+      transform 220ms var(--ease-out-soft),
+      opacity 160ms ease;
+  }
+  .splitter-thumbnail canvas:not([data-faded]) {
+    opacity: 0;
+  }
+  .splitter-thumbnail canvas[data-faded] {
+    animation: mx-thumb 360ms var(--ease-out-soft) calc(var(--i, 0) * 90ms + 240ms) backwards;
+  }
+  .is-swap {
+    animation: mx-swap 240ms var(--ease-out-soft);
+  }
+  /* Buttons keep their colour transitions; opacity and transform are added to the list. */
+  .splitter-page :is(.btn-primary, .btn-secondary) {
+    transition-property: color, background-color, border-color, opacity, transform;
+    transition-duration: 150ms, 150ms, 150ms, 200ms, 140ms;
+  }
+  .splitter-select:active:not(:disabled) {
+    transform: scale(0.985);
+  }
+  .mx-sheen:is(:hover, :focus-visible):not(:disabled) .mx-gloss::after {
+    animation: mx-sheen 720ms var(--ease-out-soft) 1;
+  }
+  .btn-primary.mx-sheen:hover:not(:disabled, :active) {
+    transform: translateY(-1px);
+  }
+  .mx-sheen:active:not(:disabled) {
+    transform: scale(0.97);
+  }
+  /* Processing: the existing disabled state and spinner stay; the label breathes softly. */
+  .splitter-page[aria-busy='true']
+    .splitter-word
+    > .btn-primary[aria-busy='true']
+    .mx-gloss::after {
+    transform: none;
+    background: linear-gradient(
+      105deg,
+      transparent 20%,
+      rgb(255 255 255 / 0.22) 50%,
+      transparent 80%
+    );
+    animation: mx-busy 1400ms ease-in-out infinite;
+  }
+  .splitter-page button:focus-visible::before {
+    animation: mx-ring 260ms var(--ease-out-soft) forwards;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .splitter-upload.is-dragover::before,
+  .splitter-upload.is-dragover::after,
+  .splitter-page button:focus-visible::before {
+    opacity: 1;
+  }
+}
+@keyframes mx-up {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+@keyframes mx-thumb {
+  from {
+    opacity: 0;
+    transform: scale(0.97);
+  }
+}
+@keyframes mx-swap {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+}
+@keyframes mx-breathe {
+  0%,
+  100% {
+    opacity: 0.55;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+@keyframes mx-receive {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+@keyframes mx-sheen {
+  from {
+    opacity: 1;
+    transform: translateX(-120%);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(120%);
+  }
+}
+@keyframes mx-busy {
+  0%,
+  100% {
+    opacity: 0;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+@keyframes mx-ring {
+  from {
+    opacity: 0;
+    transform: scale(1.06);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
   }
 }
 </style>
