@@ -8,6 +8,7 @@ import {
   orientationFor,
   ORIGINAL_LAYOUT,
   pageGeometry,
+  supportedLayout,
   pagesNeeded,
   summarizeSliceFit,
   type Orientation,
@@ -17,8 +18,7 @@ import {
 describe('A4 screenshot layout', () => {
   it.each([
     [3, 'landscape'],
-    [4, 'landscape'],
-    [6, 'portrait'],
+    [4, 'portrait'],
   ] as const)('uses %s images per page in %s', (perPage, orientation) => {
     expect(orientationFor(perPage)).toBe(orientation)
   })
@@ -42,22 +42,13 @@ describe('A4 screenshot layout', () => {
   it.each<[PerPage, Orientation, number, number, number]>([
     [3, 'portrait', 100, 3000, 3],
     [3, 'portrait', 3000, 100, 1],
-    [4, 'portrait', 100, 3000, 4],
+    [4, 'portrait', 100, 3000, 2],
     [4, 'portrait', 500, 1000, 2],
-    [4, 'portrait', 3000, 100, 1],
+    [4, 'portrait', 1000, 1000, 2],
+    [4, 'portrait', 3000, 100, 2],
     [4, 'landscape', 100, 3000, 4],
     [4, 'landscape', 1000, 1000, 2],
     [4, 'landscape', 3000, 100, 1],
-    [6, 'portrait', 100, 3000, 3],
-    [6, 'portrait', 500, 1000, 3],
-    [6, 'portrait', 1080, 1350, 2],
-    [6, 'portrait', 1080, 1792, 3],
-    [6, 'portrait', 1000, 1000, 2],
-    [6, 'portrait', 3000, 100, 2],
-    [6, 'landscape', 100, 3000, 3],
-    [6, 'landscape', 1000, 1000, 3],
-    [6, 'landscape', 1000, 500, 3],
-    [6, 'landscape', 3000, 100, 3],
   ])(
     'fits %i slices in %s for %i × %i pixels (%i columns)',
     (perPage, orientation, width, height, cols) => {
@@ -68,22 +59,44 @@ describe('A4 screenshot layout', () => {
     },
   )
 
-  it.each(['landscape', 'portrait'] as const)(
-    'keeps six-up grids multi-row and multi-column in %s',
-    (orientation) => {
-      const sizes = [
-        { width: 100, height: 3000 },
-        { width: 1000, height: 1000 },
-        { width: 3000, height: 100 },
-      ]
-      for (const slices of [[], ...sizes.map((size) => [size]), sizes]) {
-        const { cols, rows } = chooseGrid(6, orientation, slices)
-        expect(cols).toBeGreaterThan(1)
-        expect(rows).toBeGreaterThan(1)
-        expect(cols * rows).toBe(6)
-      }
-    },
-  )
+  it('always lays four-up portrait out two on top, two below, whatever the slice shapes', () => {
+    const sizes = [
+      { width: 100, height: 3000 },
+      { width: 1000, height: 1000 },
+      { width: 3000, height: 100 },
+    ]
+    for (const slices of [[], ...sizes.map((size) => [size]), sizes])
+      expect(chooseGrid(4, 'portrait', slices)).toEqual({ cols: 2, rows: 2 })
+    expect(pageGeometry({ perPage: 4, orientation: 'portrait' })).toMatchObject({
+      width: 11906,
+      height: 16838,
+    })
+  })
+
+  it.each([
+    [
+      { perPage: 6, orientation: 'portrait' },
+      { perPage: 4, orientation: 'portrait' },
+    ],
+    [
+      { perPage: 6, orientation: 'landscape' },
+      { perPage: 4, orientation: 'portrait' },
+    ],
+    [
+      { perPage: 4, orientation: 'landscape' },
+      { perPage: 4, orientation: 'portrait' },
+    ],
+    [
+      { perPage: 3, orientation: 'landscape' },
+      { perPage: 3, orientation: 'landscape' },
+    ],
+    [
+      { perPage: 3, orientation: 'portrait' },
+      { perPage: 3, orientation: 'portrait' },
+    ],
+  ] as const)('falls back from the removed six-up layout: %o -> %o', (input, output) => {
+    expect(supportedLayout(input)).toEqual(output)
+  })
 
   it('maximizes the worst fit across all slices and breaks exact ties toward fewer columns', () => {
     const tall = { width: 100, height: 3000 }
@@ -99,8 +112,6 @@ describe('A4 screenshot layout', () => {
       expect(fitImage(tie.width, tie.height, cellSize(layout, grid)).scale).toBe(1)
     }
     expect(chooseGrid(3, 'portrait', [tie])).toEqual({ cols: 1, rows: 3 })
-    expect(chooseGrid(6, 'portrait', [tall, wide])).toEqual({ cols: 2, rows: 3 })
-    expect(chooseGrid(6, 'portrait', [tie])).toEqual({ cols: 2, rows: 3 })
   })
 
   it('fits width or height proportionally and caps the scale at 15 twips per pixel for new layouts', () => {
@@ -108,7 +119,7 @@ describe('A4 screenshot layout', () => {
     expect(fitImage(800, 400, cell)).toEqual({ cx: 4000, cy: 2000, scale: 5, dpi: 288 })
     expect(fitImage(400, 1200, cell)).toEqual({ cx: 1000, cy: 3000, scale: 2.5, dpi: 576 })
     for (const orientation of ['portrait', 'landscape'] as const) {
-      for (const perPage of [3, 4, 6] as const) {
+      for (const perPage of [3, 4] as const) {
         if (perPage === 3 && orientation === 'landscape') continue
         const maxTwipsPerPx = imageScaleLimit({ perPage, orientation })
         expect(fitImage(100, 50, cell, { maxTwipsPerPx })).toEqual({
@@ -126,8 +137,8 @@ describe('A4 screenshot layout', () => {
     [6, 3, 2],
     [7, 3, 3],
     [7, 4, 2],
-    [7, 6, 2],
-    [12, 6, 2],
+    [8, 4, 2],
+    [9, 4, 3],
   ])('needs %i slices at %i per page (%i pages)', (total, perPage, pages) =>
     expect(pagesNeeded(total, perPage)).toBe(pages),
   )

@@ -163,7 +163,7 @@ describe('local multi-image splitter DOM', () => {
     expect(button().disabled).toBe(false)
     expect(fetch).not.toHaveBeenCalled()
   })
-  it('uses the fixed Word orientation for each native per-page radio and exports six-up in portrait', async () => {
+  it('uses the fixed Word orientation for each native per-page radio and exports four-up in portrait', async () => {
     const radio = (value: number) =>
       host.querySelector<HTMLInputElement>(
         `input[type="radio"][name="splitter-per-page"][value="${value}"]`,
@@ -184,17 +184,17 @@ describe('local multi-image splitter DOM', () => {
     radio(4).click()
     await nextTick()
     expect(radio(4).checked).toBe(true)
-    expect(hint()).toContain('每頁依序放置 4 張切片，使用 A4 橫式')
-    expect(summary()).toContain('每頁 4 欄 × 1 列')
+    expect(hint()).toContain('每頁依序放置 4 張切片，使用 A4 直式')
+    expect(summary()).toContain('每頁 2 欄 × 2 列')
     expect(summary()).toContain('預計 2 頁（原版 3 頁，省 1 頁）')
-    expect(summary()).toContain('277 dpi')
-    expect(summary()).toContain('建議把切片高度調整為約 10 px，可讓每張圖再放大約 189%')
-    radio(6).click()
-    await nextTick()
-    expect(radio(6).checked).toBe(true)
-    expect(hint()).toContain('每頁依序放置 6 張切片，使用 A4 直式')
-    expect(summary()).toContain('每頁 3 欄 × 2 列')
-    expect(summary()).toContain('預計 2 頁（原版 3 頁，省 1 頁）')
+    expect(summary()).toContain('364 dpi')
+    expect(summary()).toContain('建議把切片高度調整為約 5 px，可讓每張圖再放大約 280%')
+    expect(host.querySelector('input[name="splitter-per-page"][value="6"]')).toBeNull()
+    expect(
+      [...host.querySelectorAll<HTMLInputElement>('input[name="splitter-per-page"]')].map(
+        (radio) => radio.value,
+      ),
+    ).toEqual(['3', '4'])
     expect(decodeBitmap).toHaveBeenCalledTimes(usedDecodes)
     expect(fetch).not.toHaveBeenCalled()
 
@@ -217,7 +217,7 @@ describe('local multi-image splitter DOM', () => {
 
     radio(4).click()
     await nextTick()
-    expect(hint()).toContain('每頁依序放置 4 張切片，使用 A4 橫式')
+    expect(hint()).toContain('每頁依序放置 4 張切片，使用 A4 直式')
     radio(3).click()
     await nextTick()
     expect(hint()).toContain('每頁依序放置 3 張切片，使用 A4 橫式')
@@ -250,7 +250,7 @@ describe('local multi-image splitter DOM', () => {
     expect(left().value).toBe('12')
     expect(right().value).toBe('18')
     expect(revoked).toHaveBeenCalledWith(previousUrl)
-    expect(summary()).toContain('每頁 4 欄 × 1 列')
+    expect(summary()).toContain('每頁 2 欄 × 2 列')
     expect(host.querySelector('.splitter-slices')?.textContent).toContain('30 × 70px')
     expect(
       [...host.querySelectorAll<HTMLElement>('.splitter-crop-shade')].map((bar) => bar.style.width),
@@ -311,7 +311,9 @@ describe('local multi-image splitter DOM', () => {
     await idle()
     const docx = await JSZip.loadAsync(await [...blobs.values()].at(-1)!.arrayBuffer())
     const xml = await docx.file('word/document.xml')!.async('string')
-    expect(xml).toContain('w:orient="landscape"')
+    expect(xml).toContain('w:orient="portrait"')
+    expect(xml).toContain('<w:pgSz w:w="11906" w:h="16838" w:orient="portrait"/>')
+    expect(xml.match(/<w:tr>/g)).toHaveLength(2)
     expect(xml.match(/<w:tc>/g)).toHaveLength(4)
     expect(dimensions(await docx.file('word/media/screenshot-1.png')!.async('uint8array'))).toEqual(
       { width: 30, height: 70 },
