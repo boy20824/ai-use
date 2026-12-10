@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 import { readFileSync } from 'node:fs'
+import { requestsOtherThanDictionaryRead } from '@/test/networkGuard'
 import { confirmedNavigation } from '@/test/confirmedNavigation'
 import { afterEach, expect, it, vi } from 'vitest'
 import { createApp, h, nextTick, reactive, type App } from 'vue'
@@ -122,7 +123,7 @@ function uploadPhoto(panel: Element, photo: BlockPhoto) {
 }
 
 it('送達證書從步驟加入 PNG/JPEG，以每頁兩格產生文件並隱藏未使用的攝影欄位', async () => {
-  const request = vi.spyOn(globalThis, 'fetch')
+  const request = vi.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('Mock offline'))
   const panel = await mountPublicPhotoTemplate('delivery-certificate-photos-template.docx')
   expect(panel.textContent).toContain('照片區塊（每頁 2 格）')
   const recipient = 'Mock 收件人'
@@ -156,7 +157,7 @@ it('送達證書從步驟加入 PNG/JPEG，以每頁兩格產生文件並隱藏�
     expect(plain).not.toContain('{{')
     expect(xml).not.toContain('{{')
   }
-  expect(request).not.toHaveBeenCalled()
+  expect(requestsOtherThanDictionaryRead(request.mock.calls)).toEqual([])
 })
 
 it('刑案現場照片保留所有共用攝影欄位、單張覆寫與照片說明', async () => {
@@ -215,7 +216,7 @@ it('照片表單、同步區、單份與 ZIP 依範本隔離，排序、覆寫�
     ],
     baseSteps: [{ stepId: 's', sortOrder: 0 }],
   })
-  const request = vi.spyOn(globalThis, 'fetch')
+  const request = vi.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('Mock offline'))
   const storage = vi.spyOn(Storage.prototype, 'setItem')
   const urls = vi.spyOn(URL, 'createObjectURL')
   const router = createRouter({
@@ -342,7 +343,7 @@ it('照片表單、同步區、單份與 ZIP 依範本隔離，排序、覆寫�
     expect(host.querySelector('[aria-label="照片區塊 a"]')?.textContent).toContain('0 張 → 0 頁'),
   )
   expect(host.querySelector('textarea')).toBeNull()
-  expect(request).not.toHaveBeenCalled()
+  expect(requestsOtherThanDictionaryRead(request.mock.calls)).toEqual([])
   expect(storage).not.toHaveBeenCalled()
   expect(urls).not.toHaveBeenCalled()
 })

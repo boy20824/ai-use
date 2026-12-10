@@ -43,6 +43,8 @@ import {
 } from './db.ts'
 import { readTemplateBytes, removeTemplateFile, writeTemplateFile } from './files.ts'
 import { checkPasswordBreach } from './breachCheck.ts'
+import { createFieldQueries, migrateFieldDictionary } from './fieldDictionary.ts'
+import { planUploadMerges, registerFieldRoutes } from './fieldRoutes.ts'
 
 export interface AuthUser {
   id: string
@@ -562,6 +564,8 @@ function requestId(request: FastifyRequest): unknown {
 
 export async function buildApp(db: AppDatabase, config: AppConfig) {
   const queries = createQueries(db)
+  migrateFieldDictionary(db)
+  const fieldQueries = createFieldQueries(db)
   const app = Fastify({
     logger: false,
     trustProxy: config.trustProxy,
@@ -1515,6 +1519,12 @@ export async function buildApp(db: AppDatabase, config: AppConfig) {
       }
     }
 
+    const mergeField = file.fields.fieldMerges
+    const rawMerges =
+      mergeField && typeof mergeField === 'object' && 'value' in mergeField ? mergeField.value : ''
+    const mergePlan = planUploadMerges(fieldQueries, rawMerges, placeholders, replaceId)
+    if (typeof mergePlan === 'string') return fail(reply, 400, 'invalid-input', mergePlan)
+
     const record = {
       id: replacing ? replaceId : randomBytes(16).toString('hex'),
       fileName,
@@ -1544,15 +1554,34 @@ export async function buildApp(db: AppDatabase, config: AppConfig) {
       return fail(reply, 429, 'quota-exceeded', '範本儲存配額已滿，請先清理既有範本。')
     writeTemplateFile(config.uploadDir, record.id, storedBytes, kind)
     try {
-      if (replacing) queries.replaceTemplate(record)
-      else queries.insertTemplate(record, linkedStepId ?? undefined)
-      queries.setTemplateOwner(record.id, user.id)
+      fieldQueries.transaction(() => {
+        if (replacing) queries.replaceTemplate(record)
+        else queries.insertTemplate(record, linkedStepId ?? undefined)
+        queries.setTemplateOwner(record.id, user.id)
+        // Templates with a version history keep the replacement as a restorable version.
+        if (replacing && kind === 'docx' && fieldQueries.versionStats(record.id).count > 0)
+          fieldQueries.addVersion({
+            templateId: record.id,
+            fileName: record.fileName,
+            placeholders,
+            data: storedBytes,
+            note: '替換上傳',
+            by: user.username,
+          })
+        if (mergePlan.merges.length) fieldQueries.saveAliases(mergePlan.aliases, user.username)
+      })
     } catch (error) {
       if (previousBytes) writeTemplateFile(config.uploadDir, record.id, previousBytes, kind)
       else removeTemplateFile(config.uploadDir, record.id, kind)
       throw error
     }
     queries.insertAudit(user.username, 'upload', record.id, record.fileName, linkedCategoryId)
+    for (const merge of mergePlan.merges)
+      fieldQueries.audit(user.username, 'field_merge', 'allowed', {
+        ...merge,
+        via: 'upload',
+        templateId: record.id,
+      })
     const stored = queries.getTemplateFile(record.id)
     if (!stored) return fail(reply, 500, 'internal', '伺服器暫時無法完成這項操作。')
     return reply.code(replacing ? 200 : 201).send({
@@ -1588,6 +1617,8 @@ export async function buildApp(db: AppDatabase, config: AppConfig) {
     )
     return reply.code(204).send()
   })
+
+  registerFieldRoutes(app, { queries, fields: fieldQueries, config, fail, requireUser })
 
   app.get('/api/members', async (request, reply) => {
     const user = requireSysadmin(request, reply, 'member_list', '只有系統管理員可以管理會員。')

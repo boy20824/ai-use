@@ -14,6 +14,7 @@ import PlaceholderGuide from '@/components/PlaceholderGuide.vue'
 import { useCategoryStore } from '@/stores/categories'
 import { useSessionStore } from '@/stores/session'
 import { useTemplateStore } from '@/stores/templates'
+import { useFieldDictionaryStore, type TemplateVersion } from '@/stores/fieldDictionary'
 import type { TemplateSummary } from '@/storage'
 import { formatBytes } from '@/utils/format'
 import {
@@ -42,6 +43,56 @@ const pendingDelete = ref<TemplateSummary | null>(null)
 const deleting = ref(false)
 const replacing = ref('')
 const replacementBusy = ref(false)
+const dictionary = useFieldDictionaryStore()
+const versionsFor = ref<TemplateSummary | null>(null)
+const versionList = ref<TemplateVersion[]>([])
+const versionMessage = ref('')
+const versionBusy = ref(false)
+
+function taipeiStamp(iso: string) {
+  const date = new Date(iso)
+  if (Number.isNaN(date.getTime())) return iso
+  const local = new Intl.DateTimeFormat('sv-SE', {
+    timeZone: 'Asia/Taipei',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+  }).format(date)
+  return formatStoredDate(local)
+}
+
+async function openVersions(item: TemplateSummary) {
+  versionsFor.value = item
+  versionList.value = []
+  versionMessage.value = '正在讀取版本紀錄。'
+  try {
+    versionList.value = await dictionary.versions(item.id)
+    versionMessage.value = versionList.value.length
+      ? ''
+      : '這份範本還沒有其他版本。在欄位字典改標記名稱後，會在這裡留下可還原的版本。'
+  } catch (cause) {
+    versionMessage.value = cause instanceof Error ? cause.message : '無法讀取版本紀錄。'
+  }
+}
+
+async function restoreVersion(version: number) {
+  const item = versionsFor.value
+  if (!item) return
+  versionBusy.value = true
+  try {
+    await dictionary.restore(item.id, version)
+    await templates.reloadFiles()
+    versionList.value = await dictionary.versions(item.id)
+    versionMessage.value = `已還原至第 ${version} 版，並另存為新版本。`
+  } catch (cause) {
+    versionMessage.value = cause instanceof Error ? cause.message : '無法還原這個版本。'
+  } finally {
+    versionBusy.value = false
+  }
+}
 
 function positionTabSlider(animate: boolean) {
   const selected = groupTabs.value?.querySelector<HTMLElement>('[aria-selected="true"]')
@@ -224,6 +275,11 @@ async function replaceFile(event: Event) {
   replacementBusy.value = true
   try {
     const result = await templates.replace(replacing.value, file)
+    if (!result) {
+      feedbackTone.value = 'warn'
+      feedback.value = '已取消替換，沒有存檔。'
+      return
+    }
     feedbackTone.value = 'ok'
     feedback.value = `已替換範本，${result.linkedCategoryCount} 個關聯案件範本同步使用新版。`
     await categories.reload()
@@ -499,6 +555,15 @@ async function onFiles(files: File[]) {
                     @change="replaceFile"
                 /></label>
                 <button
+                  v-if="session.canUpload && item.kind === 'docx'"
+                  type="button"
+                  class="btn-secondary px-2.5 py-1.5 text-xs"
+                  :aria-label="`版本紀錄 ${displayTemplateName(item.fileName)}`"
+                  @click="openVersions(item)"
+                >
+                  版本紀錄
+                </button>
+                <button
                   v-if="session.canDelete"
                   type="button"
                   class="btn-secondary px-2.5 py-1.5 text-xs text-tone-danger-ink"
@@ -555,6 +620,40 @@ async function onFiles(files: File[]) {
           {{ link.label }}
         </li>
       </ul>
+    </ConfirmDialog>
+    <ConfirmDialog
+      v-if="versionsFor"
+      :title="`版本紀錄：${displayTemplateName(versionsFor.fileName)}`"
+      hide-confirm
+      cancel-label="關閉"
+      @cancel="versionsFor = null"
+    >
+      <p v-if="versionMessage" role="status">{{ versionMessage }}</p>
+      <ol v-if="versionList.length" class="mt-2 max-h-[50vh] space-y-2 overflow-y-auto pr-1">
+        <li
+          v-for="(entry, index) in versionList"
+          :key="entry.version"
+          class="flex flex-wrap items-center justify-between gap-2 rounded-control border border-edge px-3 py-2"
+        >
+          <span class="min-w-0">
+            <strong class="text-ink-strong">第 {{ entry.version }} 版</strong>
+            <span v-if="index === 0" class="ml-1 text-xs text-ink-muted">（目前）</span>
+            <span class="block text-xs text-ink-muted [overflow-wrap:anywhere]"
+              >{{ entry.note }}｜{{ taipeiStamp(entry.createdAt) }}｜{{ entry.by }}</span
+            >
+          </span>
+          <button
+            v-if="index !== 0"
+            type="button"
+            class="btn-secondary px-2.5 py-1.5 text-xs"
+            :disabled="versionBusy"
+            :aria-label="`還原第 ${entry.version} 版`"
+            @click="restoreVersion(entry.version)"
+          >
+            還原
+          </button>
+        </li>
+      </ol>
     </ConfirmDialog>
   </div>
 </template>

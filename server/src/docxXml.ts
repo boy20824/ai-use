@@ -746,3 +746,112 @@ export function splitFormatNotice(tags: string[]): string {
     notices.push(`這些欄位在 Word 裡被拆成不同格式，已沿用第一個字的格式：${fields.join('、')}。`)
   return notices.join(' ')
 }
+
+export class TagRenameError extends Error {
+  // Plain field (no parameter property): the server runs with type stripping only.
+  readonly reason: 'not-found' | 'unreadable'
+  constructor(reason: 'not-found' | 'unreadable') {
+    super(reason)
+    this.reason = reason
+  }
+}
+
+function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+}
+
+/** Rewrites only the runs covering {{from}}; the first run keeps its formatting. */
+function renameInParagraph(inner: string, pattern: RegExp, replacement: string) {
+  if (inner.length > 65536) throw new Error('complex-paragraph')
+  const tokens = tokenizeParagraph(inner)
+  const runs = tokens.filter((token) => token.kind === 'run').map((token) => token.xml)
+  if (runs.length === 0 || runs.length > 2048) return { inner, count: 0 }
+  // Positions are UTF-16 code units, matching the regular expression indexes.
+  const chars: { runIndex: number; ch: string }[] = []
+  runs.forEach((run, runIndex) => {
+    for (const text of runTextNodes(run))
+      for (let index = 0; index < text.length; index++) chars.push({ runIndex, ch: text[index]! })
+  })
+  const joined = chars.map((item) => item.ch).join('')
+  const matches = [...joined.matchAll(pattern)]
+  if (matches.length === 0) return { inner, count: 0 }
+  const dirty = runs.map(() => false)
+  for (const match of matches.reverse()) {
+    const start = match.index ?? 0
+    const end = start + match[0].length
+    const firstRun = chars[start]?.runIndex ?? 0
+    for (let index = start; index < end; index++) dirty[chars[index]!.runIndex] = true
+    chars.splice(
+      start,
+      end - start,
+      ...Array.from({ length: replacement.length }, (_, index) => ({
+        runIndex: firstRun,
+        ch: replacement[index]!,
+      })),
+    )
+  }
+  const rebuilt = runs.map(() => '')
+  for (const item of chars) rebuilt[item.runIndex] += item.ch
+  let runIndex = 0
+  const next = tokens
+    .map((token) => {
+      if (token.kind === 'gap') return token.xml
+      const index = runIndex++
+      if (!dirty[index]) return token.xml
+      const text = rebuilt[index] ?? ''
+      if (!text && !runHasOtherContent(token.xml)) return ''
+      return setRunText(token.xml, text)
+    })
+    .join('')
+  return { inner: next, count: matches.length }
+}
+
+/**
+ * Renames {{from}} to {{to}} in the body, headers and footers, including tags that Word
+ * split across several runs. Everything else in the package is kept as is.
+ */
+export function renameTagInDocx(
+  data: ArrayBuffer | Uint8Array,
+  from: string,
+  to: string,
+  limits: ZipLimits = docxZipLimits,
+): { data: Uint8Array; count: number } {
+  let zip: PizZip
+  try {
+    zip = safeDocx(asBytes(data), limits)
+  } catch {
+    throw new TagRenameError('unreadable')
+  }
+  if (!zip.file('word/document.xml')) throw new TagRenameError('unreadable')
+  const pattern = new RegExp(`\\{\\{\\s*${escapeRegExp(from)}\\s*\\}\\}`, 'g')
+  const replacement = `{{${to}}}`
+  let count = 0
+  for (const part of zip.file(wordPartPattern)) {
+    const xml = part.asText()
+    if (xml.length > limits.maxUncompressedBytes) throw new TagRenameError('unreadable')
+    const ranges = [...leafParagraphRanges(xml)].sort((a, b) => a.innerStart - b.innerStart)
+    const chunks: string[] = []
+    let previous = 0
+    let partCount = 0
+    for (const range of ranges) {
+      const inner = xml.slice(range.innerStart, range.innerEnd)
+      const result = renameInParagraph(inner, pattern, replacement)
+      partCount += result.count
+      chunks.push(xml.slice(previous, range.innerStart), result.inner)
+      previous = range.innerEnd
+    }
+    chunks.push(xml.slice(previous))
+    if (partCount === 0) continue
+    count += partCount
+    zip.file(part.name, chunks.join(''))
+  }
+  if (count === 0) throw new TagRenameError('not-found')
+  const output = zip.generate({
+    type: 'uint8array',
+    compression: 'DEFLATE',
+    compressionOptions: { level: 6 },
+  })
+  const renamed = output instanceof Uint8Array ? output : new Uint8Array(output)
+  assertSafeZip(renamed, limits)
+  return { data: renamed, count }
+}

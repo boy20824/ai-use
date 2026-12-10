@@ -19,7 +19,11 @@ const emit = defineEmits<{
 const route = useRoute()
 const session = useSessionStore()
 const items = computed(() =>
-  mainNav.filter((item) => !item.sysadminOnly || session.canManageMembers),
+  mainNav.filter(
+    (item) =>
+      (!item.sysadminOnly || session.canManageMembers) &&
+      (!item.managerOnly || session.canEditCategory),
+  ),
 )
 
 function isItemActive(to: string) {

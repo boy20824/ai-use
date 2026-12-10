@@ -45,9 +45,11 @@ export function createApiTemplateRepository(): TemplateRepository {
         data,
       } satisfies StoredTemplate
     },
-    async put(record, stepId) {
+    async put(record, stepId, fieldMerges) {
       const body = new FormData()
       if (stepId) body.set('stepId', stepId)
+      // Text fields must come before the file so the server reads them with the upload.
+      if (fieldMerges?.length) body.set('fieldMerges', JSON.stringify(fieldMerges))
       body.set('file', new File([record.data], record.fileName, { type: record.mimeType }))
       const response = await apiRequest('/api/templates', { method: 'POST', body })
       if (!response.ok) throw new Error(await apiErrorMessage(response, '無法上傳範本。'))

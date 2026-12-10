@@ -8,6 +8,8 @@ defineProps<{
   alternateLabel?: string
   busy?: boolean
   tone?: 'danger' | 'default'
+  /** Information only: show just the cancel button (use cancelLabel such as 「關閉」). */
+  hideConfirm?: boolean
 }>()
 const emit = defineEmits<{ confirm: []; cancel: []; alternate: [] }>()
 const dialog = ref<HTMLElement | null>(null)
@@ -69,6 +71,7 @@ onUnmounted(() => {
       <div :id="`${id}-description`" class="mt-2 text-sm leading-6 text-stone-600"><slot /></div>
       <div class="mt-5 flex flex-wrap gap-3">
         <button
+          v-if="!hideConfirm"
           type="button"
           :class="tone === 'danger' ? 'btn-danger' : 'btn-primary'"
           :disabled="busy"

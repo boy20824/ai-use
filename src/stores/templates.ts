@@ -11,6 +11,7 @@ import {
 } from '@/storage'
 import { formatStamp } from '@/utils/format'
 import { PhotoBlockError } from '../../server/src/photoBlocks'
+import { useFieldDictionaryStore, type FieldMerge } from '@/stores/fieldDictionary'
 import { defineStore } from 'pinia'
 import { computed, ref, shallowRef } from 'vue'
 
@@ -55,6 +56,19 @@ export const useTemplateStore = defineStore('templates', () => {
   let pending: Promise<void> | null = null
   let listRequest = 0
   let appliedListRequest = 0
+  const dictionary = useFieldDictionaryStore()
+
+  /** Near-match question before a Word upload; null means the user cancelled. */
+  async function chooseMerges(file: File, fileName: string, replaceId?: string) {
+    if (templateStorageMode() !== 'api' || dictionary.dialogHosts === 0) return []
+    let matches: Awaited<ReturnType<typeof dictionary.similarCheck>> = []
+    try {
+      matches = await dictionary.similarCheck(file, replaceId)
+    } catch {
+      matches = []
+    }
+    return dictionary.askMerges(fileName, matches)
+  }
 
   const total = computed(() => items.value.length)
 
@@ -127,6 +141,7 @@ export const useTemplateStore = defineStore('templates', () => {
     const accepted = files.slice(0, room)
     const skipped = files.length - accepted.length
     let added = 0
+    let mergedAny = false
 
     for (const file of accepted) {
       let validated: Awaited<ReturnType<typeof validateTemplateFile>>
@@ -159,6 +174,16 @@ export const useTemplateStore = defineStore('templates', () => {
         )
         continue
       }
+      let fieldMerges: FieldMerge[] = []
+      if (kind === 'docx') {
+        const chosen = await chooseMerges(file, fileName)
+        if (chosen === null) {
+          rejected.push(`${fileName}：已取消上傳，沒有存檔。`)
+          continue
+        }
+        fieldMerges = chosen
+      }
+      if (fieldMerges.length) mergedAny = true
       try {
         const created = await repository.put(
           {
@@ -174,6 +199,7 @@ export const useTemplateStore = defineStore('templates', () => {
             data: payload,
           },
           stepId,
+          fieldMerges,
         )
         ids.push(created.id)
         note([...localNotices, ...created.formatNotices])
@@ -184,6 +210,7 @@ export const useTemplateStore = defineStore('templates', () => {
     }
 
     if (added > 0) await reload()
+    if (mergedAny) void dictionary.load()
     return {
       added,
       skipped,
@@ -200,6 +227,15 @@ export const useTemplateStore = defineStore('templates', () => {
       throw new Error('替換檔案必須維持相同類型（Word 或 PDF）。')
     if (kind === 'docx' && templateStorageMode() === 'indexeddb') listPlaceholders(data)
     const form = new FormData()
+    let mergedOnReplace = false
+    if (kind === 'docx') {
+      const merges = await chooseMerges(file, file.name, id)
+      if (merges === null) return null
+      if (merges.length) {
+        form.append('fieldMerges', JSON.stringify(merges))
+        mergedOnReplace = true
+      }
+    }
     form.append('file', file)
     const response = await apiRequest(`/api/templates/${encodeURIComponent(id)}/file`, {
       method: 'PUT',
@@ -213,7 +249,14 @@ export const useTemplateStore = defineStore('templates', () => {
     // Drop all cached file bytes so every linked workflow gets the replacement.
     bytes.value = new Map()
     await reload()
+    if (mergedOnReplace) void dictionary.load()
     return result
+  }
+
+  /** After a server-side rewrite (tag rename, version restore) cached bytes are stale. */
+  async function reloadFiles() {
+    bytes.value = new Map()
+    await reload()
   }
 
   async function remove(id: string) {
@@ -247,6 +290,7 @@ export const useTemplateStore = defineStore('templates', () => {
     addFiles,
     remove,
     replace,
+    reloadFiles,
     bytesFor,
   }
 })

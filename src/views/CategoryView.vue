@@ -37,6 +37,15 @@ import { renderDocx, templateMimeType, zipGeneratedFiles } from '@/services/docx
 import { useCategoryStore } from '@/stores/categories'
 import { useSessionStore } from '@/stores/session'
 import { useTemplateStore } from '@/stores/templates'
+import { useFieldDictionaryStore } from '@/stores/fieldDictionary'
+import {
+  canonicalTags,
+  expandAliasValues,
+  reconcileAliasValues,
+  resolveAliasConflict,
+  splitAliasValues,
+  type AliasConflict,
+} from '../../shared/fieldDictionary'
 import type { CategoryStep } from '@/types/domain'
 import { downloadBlob, downloadBytes } from '@/utils/download'
 import { displayFileName, displayTemplateName } from '@/utils/fileName'
@@ -67,6 +76,7 @@ const router = useRouter()
 const categories = useCategoryStore()
 const templates = useTemplateStore()
 const session = useSessionStore()
+const dictionary = useFieldDictionaryStore()
 const workbench = ref<HTMLElement | null>(null)
 const values = ref<Record<string, string>>(initialDraftValues())
 const emptyValues = ref({ ...values.value })
@@ -176,9 +186,31 @@ function fieldPlaceholder(name: string) {
   return `請輸入${name}`
 }
 
-const contexts = computed(() =>
-  generationContexts(visibleSteps.value, [], (id) => templates.byId(id)),
+// Merged fields: the form lists each primary name once; output fills every alias tag.
+function lookupTemplate(id: string) {
+  const template = templates.byId(id)
+  if (!template || template.kind === 'pdf' || Object.keys(dictionary.aliases).length === 0)
+    return template
+  return { ...template, placeholders: canonicalTags(template.placeholders, dictionary.aliases) }
+}
+const aliasConflicts = ref<AliasConflict[]>([])
+watch(
+  () => dictionary.aliases,
+  (next, previous) => {
+    const split = splitAliasValues(values.value, previous ?? {}, next)
+    const result = reconcileAliasValues(split, next)
+    values.value = result.values
+    aliasConflicts.value = result.conflicts
+  },
 )
+function chooseAliasValue(conflict: AliasConflict, value: string) {
+  values.value = resolveAliasConflict(values.value, conflict, value)
+  aliasConflicts.value = aliasConflicts.value.filter((item) => item !== conflict)
+}
+function refreshDictionary() {
+  void dictionary.load()
+}
+const contexts = computed(() => generationContexts(visibleSteps.value, [], lookupTemplate))
 const mappingIssues = computed(() =>
   category.value
     ? fieldMappingIssues(
@@ -187,7 +219,9 @@ const mappingIssues = computed(() =>
       )
     : [],
 )
-const fieldNames = computed(() => (category.value ? sharedFieldNames(category.value) : []))
+const fieldNames = computed(() =>
+  category.value ? canonicalTags(sharedFieldNames(category.value), dictionary.aliases) : [],
+)
 const ownership = computed(() =>
   fieldOwnership(visibleSteps.value, contexts.value, fieldNames.value),
 )
@@ -284,7 +318,12 @@ function focusOverviewField(key: string) {
   return focusField(key, context?.stepId ?? undefined)
 }
 function canGenerateStep(stepId: string) {
-  return !busy.value && photoProcessing.value.size === 0 && stepMissing(stepId).length === 0
+  return (
+    !busy.value &&
+    photoProcessing.value.size === 0 &&
+    aliasConflicts.value.length === 0 &&
+    stepMissing(stepId).length === 0
+  )
 }
 
 const dateToken = '{{日期}}'
@@ -347,6 +386,7 @@ function clearDraft() {
   defaultedFields.clear()
   values.value = initialDraftValues()
   emptyValues.value = { ...values.value }
+  aliasConflicts.value = []
   stepDateOverrides.value = {}
   draftGeneration.value++
   photoDrafts.value = {}
@@ -381,10 +421,11 @@ function templatesFor(step: CategoryStep) {
 async function renderOne(context: GenerationContext) {
   await photoMetadataLoading
   const id = context.templateId
-  const filled = filledContext(context, values.value, stepDateOverrides.value)
-  if (!filled) throw new Error('invalid-date')
   const template = templates.byId(id)
   if (!template || template.kind === 'pdf') throw new Error('missing-template')
+  const canonical = filledContext(context, values.value, stepDateOverrides.value)
+  if (!canonical) throw new Error('invalid-date')
+  const filled = expandAliasValues(canonical, template.placeholders, dictionary.aliases)
   const bytes = await templates.bytesFor(id)
   if (!bytes) throw new Error('missing-template')
   const draft = photoDrafts.value[id]
@@ -479,7 +520,7 @@ const referenceTemplates = computed(() =>
 )
 
 const overviewList = computed(() =>
-  generationContexts(visibleSteps.value, temporaryIds.value, (id) => templates.byId(id)),
+  generationContexts(visibleSteps.value, temporaryIds.value, lookupTemplate),
 )
 // Only initialize each available field once per draft, so clearing an input stays cleared.
 watch(
@@ -555,6 +596,7 @@ const canGenerateOverview = computed(
   () =>
     checkedOverview.value.length > 0 &&
     overviewMissing.value.length === 0 &&
+    aliasConflicts.value.length === 0 &&
     !busy.value &&
     photoProcessing.value.size === 0,
 )
@@ -693,10 +735,16 @@ function beforeUnload(event: BeforeUnloadEvent) {
 }
 onBeforeRouteLeave(requestLeave)
 onBeforeRouteUpdate((to, from) => (to.params.id !== from.params.id ? requestLeave() : true))
-onMounted(() => window.addEventListener('beforeunload', beforeUnload))
+onMounted(() => {
+  window.addEventListener('beforeunload', beforeUnload)
+  // Another tab may merge fields; pick that up when the user comes back.
+  window.addEventListener('focus', refreshDictionary)
+  refreshDictionary()
+})
 onUnmounted(() => {
   window.clearTimeout(flashTimer)
   window.removeEventListener('beforeunload', beforeUnload)
+  window.removeEventListener('focus', refreshDictionary)
   finishLeave(false)
   clearDraft()
 })
@@ -911,6 +959,39 @@ defineExpose({ requestLeave, scrollToWorkbench })
       <p v-for="issue in mappingIssues" :key="issue" role="alert" class="mb-3 text-tone-danger-ink">
         {{ issue }}
       </p>
+      <section
+        v-if="aliasConflicts.length"
+        class="alias-conflicts mb-4 rounded-2xl border border-edge bg-surface p-4"
+        aria-labelledby="alias-conflicts-title"
+      >
+        <h2 id="alias-conflicts-title" class="text-sm font-semibold text-ink-strong">
+          合併的欄位有不同的值
+        </h2>
+        <p class="mt-1 text-sm text-ink-muted">
+          這些欄位已在欄位字典合併成一格。請選擇要保留的值，選好之前不會產出文件。
+        </p>
+        <fieldset
+          v-for="conflict in aliasConflicts"
+          :key="conflict.primary"
+          class="mt-3 rounded-control border border-edge p-3"
+        >
+          <legend class="px-1 text-sm font-medium text-ink">{{ conflict.primary }}</legend>
+          <div class="flex flex-wrap gap-2">
+            <button
+              v-for="option in conflict.options"
+              :key="option.tag"
+              type="button"
+              class="btn-secondary px-2.5 py-1.5 text-xs"
+              :aria-label="`${conflict.primary} 保留 ${option.value}（原本填在 ${option.tag}）`"
+              @click="chooseAliasValue(conflict, option.value)"
+            >
+              保留「{{ option.value }}」<span class="ml-1 text-ink-muted"
+                >（{{ option.tag }}）</span
+              >
+            </button>
+          </div>
+        </fieldset>
+      </section>
       <div class="parallel-entry mb-4 flex flex-wrap items-center gap-3">
         <button
           type="button"
@@ -1110,7 +1191,7 @@ defineExpose({ requestLeave, scrollToWorkbench })
                     :missing-hint="workflowHints.get(step.id)"
                     :templates="templatesFor(step)"
                     :photo-cells="photoCells"
-                    :busy="busy || photoProcessing.size > 0"
+                    :busy="busy || photoProcessing.size > 0 || aliasConflicts.length > 0"
                     :message="messageStepId === step.id ? message : ''"
                     :message-tone="messageTone"
                     @update="setField"
@@ -1126,7 +1207,7 @@ defineExpose({ requestLeave, scrollToWorkbench })
                         :cells="photoCells[templateId]!"
                         :fields="photoFieldsByTemplate[templateId]"
                         :draft="photoDrafts[templateId]"
-                        :busy="busy || photoProcessing.size > 0"
+                        :busy="busy || photoProcessing.size > 0 || aliasConflicts.length > 0"
                         @update="setPhotoDraft(templateId, $event)"
                         @processing="setPhotoProcessing"
                       />
@@ -1320,7 +1401,7 @@ defineExpose({ requestLeave, scrollToWorkbench })
                         :cells="photoCells[templateId]!"
                         :fields="photoFieldsByTemplate[templateId]"
                         :draft="photoDrafts[templateId]"
-                        :busy="busy || photoProcessing.size > 0"
+                        :busy="busy || photoProcessing.size > 0 || aliasConflicts.length > 0"
                         @update="setPhotoDraft(templateId, $event)"
                         @processing="setPhotoProcessing"
                       />
@@ -1457,7 +1538,7 @@ defineExpose({ requestLeave, scrollToWorkbench })
                     :missing-hint="parallelHints.get(step.id)"
                     :templates="templatesFor(step)"
                     :photo-cells="photoCells"
-                    :busy="busy || photoProcessing.size > 0"
+                    :busy="busy || photoProcessing.size > 0 || aliasConflicts.length > 0"
                     :message="messageStepId === step.id ? message : ''"
                     :message-tone="messageTone"
                     @update="setField"
@@ -1479,7 +1560,7 @@ defineExpose({ requestLeave, scrollToWorkbench })
                         :cells="photoCells[templateId]!"
                         :fields="photoFieldsByTemplate[templateId]"
                         :draft="photoDrafts[templateId]"
-                        :busy="busy || photoProcessing.size > 0"
+                        :busy="busy || photoProcessing.size > 0 || aliasConflicts.length > 0"
                         @update="setPhotoDraft(templateId, $event)"
                         @processing="setPhotoProcessing"
                       />
