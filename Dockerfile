@@ -45,6 +45,7 @@ COPY --from=build /app/public/templates /app/public/templates
 COPY --from=build /app/server/src/docxXml.ts /app/server/src/docxXml.ts
 COPY --from=build /app/server/scripts/revert-remove-base-name.ts /app/server/scripts/revert-remove-base-name.ts
 COPY --from=build /app/shared/templateUpload.ts /app/shared/templateUpload.ts
+COPY --from=build /app/shared/fieldDictionary.ts /app/shared/fieldDictionary.ts
 RUN chown -R app:app /app
 EXPOSE 3000
 CMD ["node", "/app/server/src/index.ts"]

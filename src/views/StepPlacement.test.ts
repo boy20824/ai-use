@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 import { confirmedNavigation } from '@/test/confirmedNavigation'
+import { requestsOtherThanDictionaryRead } from '@/test/networkGuard'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { createApp, h, nextTick, reactive, type App } from 'vue'
 import { createMemoryHistory, createRouter, RouterView } from 'vue-router'
@@ -433,7 +434,7 @@ it('keeps independent memory-only dates across steps, parallel/overview, and all
   expect(mocks.render.mock.calls.at(-1)![1]['日期_民國']).toBe('115/11/13')
   expect(storageWrite).not.toHaveBeenCalled()
   expect(indexedDbOpen).not.toHaveBeenCalled()
-  expect(fetch).not.toHaveBeenCalled()
+  expect(requestsOtherThanDictionaryRead(fetch.mock.calls)).toEqual([])
 })
 
 it('blocks invalid/empty overrides per step and overview, and clears them with the draft', async () => {

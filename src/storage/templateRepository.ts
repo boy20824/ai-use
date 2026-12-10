@@ -33,7 +33,11 @@ interface PutTemplateResult {
 export interface TemplateRepository {
   list(): Promise<StoredTemplate[]>
   get(id: string): Promise<StoredTemplate | null>
-  put(record: StoredTemplate, stepId?: string): Promise<PutTemplateResult>
+  put(
+    record: StoredTemplate,
+    stepId?: string,
+    fieldMerges?: { alias: string; primary: string }[],
+  ): Promise<PutTemplateResult>
   delete(id: string): Promise<void>
   getMeta(key: string): Promise<string | null>
   setMeta(key: string, value: string): Promise<void>

@@ -79,6 +79,12 @@ export const router = createRouter({
           meta: { title: '範本庫' },
         },
         {
+          path: 'fields',
+          name: 'fields',
+          component: () => import('@/views/FieldDictionaryView.vue'),
+          meta: { title: '欄位字典', requiresCategoryManager: true },
+        },
+        {
           path: 'drafts',
           redirect: (to) => ({ name: 'templates', query: to.query }),
         },

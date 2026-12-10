@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import AppIcon from '@/components/AppIcon.vue'
 import SideNav from '@/components/SideNav.vue'
+import FieldMergeDialog from '@/components/FieldMergeDialog.vue'
 import { categoryEditDenied } from '@/stores/categoryNotices'
 import { mainNav } from '@/navigation'
 import { useSessionStore } from '@/stores/session'
@@ -109,7 +110,7 @@ onUnmounted(() => {
       </main>
       <nav class="mobile-bottom-nav md:hidden" aria-label="行動導覽">
         <RouterLink
-          v-for="item in mainNav.filter((item) => !item.sysadminOnly)"
+          v-for="item in mainNav.filter((item) => !item.sysadminOnly && !item.managerOnly)"
           :key="item.to"
           :to="item.to"
           :class="{ active: item.to === '/' ? route.path === '/' : route.path.startsWith(item.to) }"
@@ -121,5 +122,6 @@ onUnmounted(() => {
         </button>
       </nav>
     </div>
+    <FieldMergeDialog v-if="session.canUpload" />
   </div>
 </template>
