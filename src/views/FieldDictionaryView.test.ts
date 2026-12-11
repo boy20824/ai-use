@@ -93,17 +93,40 @@ it('filters by name or alias and by possible duplicates', async () => {
   const search = host.querySelector<HTMLInputElement>('#field-search')!
   search.value = '明子'
   search.dispatchEvent(new Event('input'))
-  await nextTick()
-  expect(host.querySelectorAll('tbody tr')).toHaveLength(1)
+  // Leaving rows fade out for a moment before they are removed.
+  await vi.waitFor(() => expect(host.querySelectorAll('tbody tr')).toHaveLength(1))
   search.value = ''
   search.dispatchEvent(new Event('input'))
   const only = host.querySelector<HTMLInputElement>('input[type="checkbox"]')!
   only.checked = true
   only.dispatchEvent(new Event('change'))
+  await vi.waitFor(() =>
+    expect(
+      [...host.querySelectorAll('tbody tr > td:first-child')].map((cell) => cell.textContent),
+    ).toEqual([expect.stringContaining('員警姓名'), expect.stringContaining('姓名')]),
+  )
+})
+
+it('lines a hovered row up with its similar rows without changing any text', async () => {
+  await mount(FieldDictionaryView)
+  const rows = [...host.querySelectorAll<HTMLElement>('tbody tr')]
+  const before = rows.map((row) => row.textContent)
+  const hover = (row: HTMLElement, type: string) =>
+    row.dispatchEvent(Object.assign(new Event(type), { pointerType: 'mouse' }))
+  hover(rows[1]!, 'pointerenter')
   await nextTick()
-  expect(
-    [...host.querySelectorAll('tbody tr > td:first-child')].map((cell) => cell.textContent),
-  ).toEqual([expect.stringContaining('員警姓名'), expect.stringContaining('姓名')])
+  expect(rows[1]!.classList.contains('is-align')).toBe(true)
+  expect(rows[2]!.classList.contains('is-pair')).toBe(true)
+  expect(rows[0]!.classList.contains('is-pair')).toBe(false)
+  expect(rows[2]!.querySelectorAll('.fd-ch.is-diff')).toHaveLength(0)
+  expect(rows.map((row) => row.textContent)).toEqual(before)
+  hover(rows[1]!, 'pointerleave')
+  await nextTick()
+  expect(host.querySelectorAll('.is-align, .is-pair')).toHaveLength(0)
+  // Touch and pen taps never leave a row stuck in the hover state.
+  rows[1]!.dispatchEvent(Object.assign(new Event('pointerenter'), { pointerType: 'touch' }))
+  await nextTick()
+  expect(host.querySelectorAll('.is-align')).toHaveLength(0)
 })
 
 it('merges, unmerges and renames through confirmation dialogs', async () => {

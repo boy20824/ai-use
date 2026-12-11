@@ -4,7 +4,8 @@ import PageIntro from '@/components/PageIntro.vue'
 import { useFieldDictionaryStore, type DictionaryField } from '@/stores/fieldDictionary'
 import { useTemplateStore } from '@/stores/templates'
 import { displayTemplateName } from '@/utils/fileName'
-import { computed, onMounted, ref } from 'vue'
+import { differingChars } from '@/utils/nameDiff'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { tagNameError } from '../../shared/fieldDictionary'
 
 const dictionary = useFieldDictionaryStore()
@@ -32,6 +33,47 @@ const similarPairs = (name: string) =>
   dictionary.similar.filter((pair) => pair.includes(name)).map(([a, b]) => (a === name ? b : a))
 
 onMounted(() => void dictionary.load())
+
+// Visual layer only: nothing below changes data, copy, filters or flows.
+const motionOk =
+  typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: no-preference)').matches
+const dialogDuration = { enter: 300, leave: 170 }
+
+// Row entrance plays once, when the dictionary first becomes ready.
+const intro = ref(false)
+let introTimer: ReturnType<typeof setTimeout> | undefined
+let introPlayed = false
+watch(
+  () => dictionary.ready,
+  (ready) => {
+    if (!ready || introPlayed) return
+    introPlayed = true
+    intro.value = true
+    introTimer = setTimeout(() => (intro.value = false), 1800)
+  },
+  { immediate: true },
+)
+onBeforeUnmount(() => clearTimeout(introTimer))
+
+// Pointer hover lines a row up with its aliases and similar rows (mouse only).
+const hoverName = ref('')
+const pairNames = computed(() => new Set(hoverName.value ? similarPairs(hoverName.value) : []))
+function hoverRow(event: PointerEvent, name: string) {
+  if (event.pointerType === 'mouse') hoverName.value = name
+}
+watch(visible, (rows) => {
+  if (hoverName.value && !rows.some((field) => field.name === hoverName.value)) hoverName.value = ''
+})
+// Per-character spans only while a row is marked as similar, to underline the differing characters.
+function nameChars(name: string) {
+  if (!hoverName.value || !pairNames.value.has(name)) return null
+  const flags = differingChars(name, hoverName.value)
+  let k = 0
+  return [...name].map((char, index) => {
+    const diff = flags[index] ?? false
+    return { char, diff, k: diff ? k++ : 0 }
+  })
+}
 
 function say(text: string, tone: 'ok' | 'warn' = 'ok') {
   statusTone.value = tone
@@ -69,6 +111,7 @@ async function copyTag(name: string) {
 // Merge: the chosen field becomes an alias of the row's field.
 const mergeTarget = ref<DictionaryField | null>(null)
 const mergeSource = ref('')
+const mergeTouched = ref(false)
 const mergeOptions = computed(() =>
   dictionary.fields
     .filter((field) => !field.reserved && field.name !== mergeTarget.value?.name)
@@ -76,6 +119,7 @@ const mergeOptions = computed(() =>
 )
 function openMerge(field: DictionaryField) {
   mergeTarget.value = field
+  mergeTouched.value = false
   mergeSource.value = similarPairs(field.name)[0] ?? ''
 }
 async function confirmMerge() {
@@ -157,8 +201,11 @@ async function confirmRename() {
 </script>
 
 <template>
-  <div class="field-dictionary-page">
+  <div class="field-dictionary-page relative">
+    <div class="fd-haze" aria-hidden="true"></div>
     <PageIntro
+      class="fd-sec"
+      style="--s: 0"
       title="欄位字典"
       description="所有 Word 範本用到的 {{標記}}。可複製正確寫法貼回 Word、把寫法不同的同一欄位合併，或直接在範本裡改名。"
     />
@@ -175,18 +222,26 @@ async function confirmRename() {
       {{ dictionary.error }}
     </p>
 
-    <div class="mb-4 flex flex-wrap items-center gap-3">
+    <div class="fd-sec mb-4 flex flex-wrap items-center gap-3" style="--s: 1">
       <label for="field-search" class="sr-only">搜尋欄位名稱或別名</label>
-      <input
-        id="field-search"
-        v-model="keyword"
-        type="search"
-        class="field max-w-72"
-        placeholder="搜尋欄位名稱或別名"
-      />
+      <span class="fd-ring-wrap">
+        <input
+          id="field-search"
+          v-model="keyword"
+          type="search"
+          class="field max-w-72"
+          placeholder="搜尋欄位名稱或別名"
+        />
+        <span class="fd-halo" aria-hidden="true"></span>
+      </span>
       <label class="flex items-center gap-2 text-sm text-stone-800">
         <input v-model="onlySimilar" type="checkbox" />
-        只看可能重複（{{ similarNames.size }}）
+        <span
+          >只看可能重複（<span class="fd-count" :class="{ 'fd-tick': intro }">{{
+            similarNames.size
+          }}</span
+          >）</span
+        >
       </label>
     </div>
     <p class="sr-only" aria-live="polite">{{ copied ? `已複製 ${tagText(copied)}` : '' }}</p>
@@ -194,12 +249,13 @@ async function confirmRename() {
     <p v-if="!dictionary.ready && !dictionary.error" class="text-sm text-ink-muted">
       正在讀取欄位字典。
     </p>
-    <p v-else-if="dictionary.ready && visible.length === 0" class="text-sm text-ink-muted">
+    <p v-else-if="dictionary.ready && visible.length === 0" class="fd-empty text-sm text-ink-muted">
       沒有符合的欄位。
     </p>
     <div
       v-else-if="dictionary.ready"
-      class="overflow-x-auto rounded-card border border-edge bg-surface shadow-card"
+      class="fd-sec overflow-x-auto rounded-card border border-edge bg-surface shadow-card"
+      style="--s: 2"
     >
       <table class="block w-full border-collapse text-left text-sm md:table">
         <thead class="hidden md:table-header-group">
@@ -210,19 +266,40 @@ async function confirmRename() {
             <th scope="col" class="px-4 py-3">操作</th>
           </tr>
         </thead>
-        <tbody class="block divide-y divide-edge md:table-row-group">
+        <TransitionGroup
+          tag="tbody"
+          name="fd-row"
+          :css="motionOk"
+          class="block divide-y divide-edge md:table-row-group"
+          :class="{ 'fd-intro': intro }"
+        >
           <tr
-            v-for="field in visible"
+            v-for="(field, index) in visible"
             :key="field.name"
-            class="block py-2 align-top md:table-row md:py-0"
+            class="fd-row block py-2 align-top md:table-row md:py-0"
+            :class="{ 'is-align': hoverName === field.name, 'is-pair': pairNames.has(field.name) }"
+            :style="{ '--i': Math.min(index, 12) }"
+            @pointerenter="hoverRow($event, field.name)"
+            @pointerleave="hoverName = ''"
           >
             <td
               class="block px-4 py-2 font-semibold text-ink [overflow-wrap:anywhere] md:table-cell md:py-4"
             >
-              <span class="font-mono">{{ field.name }}</span>
+              <span class="fd-name font-mono"
+                ><template v-if="nameChars(field.name)"
+                  ><span
+                    v-for="item in nameChars(field.name)"
+                    :key="item.k + item.char"
+                    class="fd-ch"
+                    :class="{ 'is-diff': item.diff }"
+                    :style="{ '--k': item.k }"
+                    >{{ item.char }}</span
+                  ></template
+                ><template v-else>{{ field.name }}</template></span
+              >
               <p
                 v-if="similarPairs(field.name).length"
-                class="mt-1 text-xs font-normal text-ink-muted"
+                class="fd-similar mt-1 text-xs font-normal text-ink-muted"
               >
                 可能重複：{{ similarPairs(field.name).join('、') }}
               </p>
@@ -231,13 +308,15 @@ async function confirmRename() {
               <span class="text-ink-muted md:hidden">別名：</span>
               <span v-if="field.aliases.length === 0" class="text-ink-muted">無</span>
               <span
-                v-for="alias in field.aliases"
+                v-for="(alias, aliasIndex) in field.aliases"
                 :key="alias"
                 class="mr-2 inline-flex items-center gap-1"
+                :style="{ '--j': aliasIndex }"
               >
-                <span class="rounded border border-edge bg-surface-muted px-1.5 font-mono">{{
-                  alias
-                }}</span>
+                <span
+                  class="fd-chip rounded border border-edge bg-surface-muted px-1.5 font-mono"
+                  >{{ alias }}</span
+                >
                 <button
                   type="button"
                   class="focus-control text-accent-ink hover:underline"
@@ -272,7 +351,11 @@ async function confirmRename() {
                   :aria-label="`複製標記 ${tagText(field.name)}`"
                   @click="copyTag(field.name)"
                 >
-                  {{ copied === field.name ? '已複製' : '複製標記' }}
+                  <span
+                    :key="copied === field.name ? 'copied' : 'idle'"
+                    :class="{ 'fd-swap': copied === field.name }"
+                    >{{ copied === field.name ? '已複製' : '複製標記' }}</span
+                  >
                 </button>
                 <template v-if="!field.reserved">
                   <button
@@ -296,102 +379,469 @@ async function confirmRename() {
               </div>
             </td>
           </tr>
-        </tbody>
+        </TransitionGroup>
       </table>
     </div>
 
-    <ConfirmDialog
-      v-if="mergeTarget"
-      :title="`合併到「${mergeTarget.name}」`"
-      confirm-label="合併"
-      :busy="busy"
-      @confirm="confirmMerge"
-      @cancel="mergeTarget = null"
-    >
-      <label for="merge-source" class="block text-stone-800">選擇要併入的欄位</label>
-      <select
-        id="merge-source"
-        v-model="mergeSource"
-        class="field mt-1 w-full"
-        data-dialog-initial-focus
+    <Transition name="fd-dlg" :css="motionOk" :duration="dialogDuration">
+      <ConfirmDialog
+        v-if="mergeTarget"
+        :title="`合併到「${mergeTarget.name}」`"
+        confirm-label="合併"
+        :busy="busy"
+        @confirm="confirmMerge"
+        @cancel="mergeTarget = null"
       >
-        <option value="" disabled>請選擇</option>
-        <option v-for="name in mergeOptions" :key="name" :value="name">{{ name }}</option>
-      </select>
-      <p class="mt-2">
-        合併後「{{ mergeSource || '所選欄位' }}」成為別名，填寫畫面只剩「{{
-          mergeTarget.name
-        }}」一格，範本不用重新上傳。若正在填寫的案件兩格的值不同，填寫畫面會列出讓你選擇保留哪個值，選好之前不會產出文件。
-      </p>
-    </ConfirmDialog>
-
-    <ConfirmDialog
-      v-if="unmergeAlias"
-      title="解除別名"
-      confirm-label="解除別名"
-      :busy="busy"
-      @confirm="confirmUnmerge"
-      @cancel="unmergeAlias = null"
-    >
-      解除後「{{ unmergeAlias.alias }}」恢復為獨立欄位，和「{{
-        unmergeAlias.primary
-      }}」分開填寫。正在填寫的案件會把目前的值複製一份給兩格，不會遺失。
-    </ConfirmDialog>
-
-    <ConfirmDialog
-      v-if="renameField"
-      title="在範本中改名"
-      confirm-label="改名並存新版本"
-      :busy="busy"
-      @confirm="confirmRename"
-      @cancel="renameField = null"
-    >
-      <label for="rename-from" class="block text-stone-800">原標記</label>
-      <select
-        id="rename-from"
-        class="field mt-1 w-full"
-        :value="renameFrom"
-        @change="selectRenameFrom(($event.target as HTMLSelectElement).value)"
-      >
-        <option v-for="tag in renameTags" :key="tag" :value="tag">{{ tagText(tag) }}</option>
-      </select>
-      <label for="rename-to" class="mt-3 block text-stone-800">新名稱</label>
-      <input
-        id="rename-to"
-        v-model="renameTo"
-        class="field mt-1 w-full"
-        list="rename-suggestions"
-        maxlength="30"
-        autocomplete="off"
-        data-dialog-initial-focus
-        :aria-invalid="renameError ? 'true' : undefined"
-        aria-describedby="rename-error"
-      />
-      <datalist id="rename-suggestions">
-        <option
-          v-for="field in dictionary.fields.filter((item) => !item.reserved)"
-          :key="field.name"
-          :value="field.name"
-        />
-      </datalist>
-      <fieldset class="mt-3">
-        <legend class="text-stone-800">套用的範本</legend>
-        <label
-          v-for="item in renameTemplates"
-          :key="item.id"
-          class="mt-1 flex items-start gap-2 text-stone-800"
+        <label for="merge-source" class="block text-stone-800">選擇要併入的欄位</label>
+        <select
+          id="merge-source"
+          v-model="mergeSource"
+          class="field mt-1 w-full"
+          @change="mergeTouched = true"
+          data-dialog-initial-focus
         >
-          <input v-model="renameIds" type="checkbox" :value="item.id" />
-          <span class="[overflow-wrap:anywhere]">{{ displayTemplateName(item.fileName) }}</span>
-        </label>
-      </fieldset>
-      <p class="mt-2 text-xs text-ink-muted">
-        系統只改 Word
-        裡的這個標記，其餘內容和格式不變；每份範本存成新版本，舊版本可還原。新名稱若已存在，視同合併。
-      </p>
-      <p id="rename-error" class="mt-2 text-sm text-tone-danger-ink" role="alert">
-        {{ renameError }}
-      </p>
-    </ConfirmDialog>
+          <option value="" disabled>請選擇</option>
+          <option v-for="name in mergeOptions" :key="name" :value="name">{{ name }}</option>
+        </select>
+        <p class="mt-2">
+          合併後「<span :key="mergeSource" class="fd-em" :class="{ 'fd-em-swap': mergeTouched }">{{
+            mergeSource || '所選欄位'
+          }}</span
+          >」成為別名，填寫畫面只剩「<span class="fd-em">{{ mergeTarget.name }}</span
+          >」一格，範本不用重新上傳。若正在填寫的案件兩格的值不同，填寫畫面會列出讓你選擇保留哪個值，選好之前不會產出文件。
+        </p>
+      </ConfirmDialog>
+    </Transition>
+
+    <Transition name="fd-dlg" :css="motionOk" :duration="dialogDuration">
+      <ConfirmDialog
+        v-if="unmergeAlias"
+        title="解除別名"
+        confirm-label="解除別名"
+        :busy="busy"
+        @confirm="confirmUnmerge"
+        @cancel="unmergeAlias = null"
+      >
+        解除後「{{ unmergeAlias.alias }}」恢復為獨立欄位，和「{{
+          unmergeAlias.primary
+        }}」分開填寫。正在填寫的案件會把目前的值複製一份給兩格，不會遺失。
+      </ConfirmDialog>
+    </Transition>
+
+    <Transition name="fd-dlg" :css="motionOk" :duration="dialogDuration">
+      <ConfirmDialog
+        v-if="renameField"
+        title="在範本中改名"
+        confirm-label="改名並存新版本"
+        :busy="busy"
+        @confirm="confirmRename"
+        @cancel="renameField = null"
+      >
+        <label for="rename-from" class="block text-stone-800">原標記</label>
+        <select
+          id="rename-from"
+          class="field mt-1 w-full"
+          :value="renameFrom"
+          @change="selectRenameFrom(($event.target as HTMLSelectElement).value)"
+        >
+          <option v-for="tag in renameTags" :key="tag" :value="tag">{{ tagText(tag) }}</option>
+        </select>
+        <label for="rename-to" class="mt-3 block text-stone-800">新名稱</label>
+        <input
+          id="rename-to"
+          v-model="renameTo"
+          class="field mt-1 w-full"
+          list="rename-suggestions"
+          maxlength="30"
+          autocomplete="off"
+          data-dialog-initial-focus
+          :aria-invalid="renameError ? 'true' : undefined"
+          aria-describedby="rename-error"
+        />
+        <datalist id="rename-suggestions">
+          <option
+            v-for="field in dictionary.fields.filter((item) => !item.reserved)"
+            :key="field.name"
+            :value="field.name"
+          />
+        </datalist>
+        <fieldset class="mt-3">
+          <legend class="text-stone-800">套用的範本</legend>
+          <label
+            v-for="item in renameTemplates"
+            :key="item.id"
+            class="mt-1 flex items-start gap-2 text-stone-800"
+          >
+            <input v-model="renameIds" type="checkbox" :value="item.id" />
+            <span class="[overflow-wrap:anywhere]">{{ displayTemplateName(item.fileName) }}</span>
+          </label>
+        </fieldset>
+        <p class="mt-2 text-xs text-ink-muted">
+          系統只改 Word
+          裡的這個標記，其餘內容和格式不變；每份範本存成新版本，舊版本可還原。新名稱若已存在，視同合併。
+        </p>
+        <p id="rename-error" class="mt-2 text-sm text-tone-danger-ink" role="alert">
+          {{ renameError }}
+        </p>
+      </ConfirmDialog>
+    </Transition>
   </div>
 </template>
+
+<style>
+/* 欄位字典視覺層：只動 transform／opacity，prefers-reduced-motion: reduce 時全部關閉。 */
+.field-dictionary-page {
+  --fd-ease: var(--ease-out-soft, cubic-bezier(0.2, 0.8, 0.2, 1));
+}
+.field-dictionary-page > :not(.fd-haze, .fixed) {
+  position: relative;
+}
+.fd-haze {
+  position: absolute;
+  inset: -40px 0 auto 0;
+  height: 520px;
+  z-index: 0;
+  pointer-events: none;
+  overflow: hidden;
+}
+.fd-haze::before,
+.fd-haze::after {
+  content: '';
+  position: absolute;
+  border-radius: 50%;
+  filter: blur(40px);
+  opacity: 0.55;
+}
+.fd-haze::before {
+  width: 560px;
+  height: 300px;
+  left: 4%;
+  top: 0;
+  background: radial-gradient(
+    closest-side,
+    color-mix(in srgb, var(--color-ink-strong) 7%, transparent),
+    transparent
+  );
+}
+.fd-haze::after {
+  width: 460px;
+  height: 260px;
+  right: 6%;
+  top: 90px;
+  background: radial-gradient(
+    closest-side,
+    color-mix(in srgb, var(--color-edge-strong) 10%, transparent),
+    transparent
+  );
+}
+
+/* 列淡底與左側細標放在儲存格偽元素；tr 偽元素會變成匿名儲存格而擠亂欄位。 */
+.field-dictionary-page tbody td {
+  position: relative;
+  z-index: 0;
+}
+.field-dictionary-page tbody td::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  opacity: 0;
+  background: color-mix(in srgb, var(--color-surface-muted) 72%, transparent);
+}
+.field-dictionary-page tbody td:first-child::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 10px;
+  bottom: 10px;
+  width: 2px;
+  border-radius: 2px;
+  background: var(--color-ink-strong);
+  pointer-events: none;
+  opacity: 0;
+  transform: scaleY(0.2);
+}
+.fd-name {
+  position: relative;
+  display: inline-block;
+}
+.fd-name::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -3px;
+  height: 1.5px;
+  border-radius: 2px;
+  background: var(--color-ink-strong);
+  transform: scaleX(0);
+  transform-origin: 0 50%;
+  opacity: 0;
+}
+.fd-ch {
+  position: relative;
+  display: inline-block;
+  white-space: pre;
+}
+.fd-ch::after {
+  content: '';
+  position: absolute;
+  left: 8%;
+  right: 8%;
+  bottom: -1px;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--color-edge-strong);
+  opacity: 0;
+  transform: scaleX(0.4);
+}
+.fd-chip {
+  position: relative;
+}
+.fd-chip::after {
+  content: '';
+  position: absolute;
+  inset: -2px;
+  border-radius: 6px;
+  border: 1.5px solid var(--color-ink-strong);
+  opacity: 0;
+  transform: scale(1.06);
+  pointer-events: none;
+}
+.fd-count {
+  display: inline-block;
+}
+.fd-swap {
+  display: inline-block;
+}
+.field-dictionary-page button {
+  position: relative;
+}
+.field-dictionary-page button::before {
+  content: '';
+  position: absolute;
+  inset: -5px;
+  border-radius: 9px;
+  border: 3px solid color-mix(in srgb, var(--color-focus) 22%, transparent);
+  pointer-events: none;
+  opacity: 0;
+}
+.fd-ring-wrap {
+  position: relative;
+  display: flex;
+}
+.fd-halo {
+  position: absolute;
+  inset: -4px;
+  border-radius: 9px;
+  border: 3px solid color-mix(in srgb, var(--color-focus) 22%, transparent);
+  pointer-events: none;
+  opacity: 0;
+}
+.fd-em {
+  position: relative;
+  display: inline-block;
+}
+.fd-em::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 1px;
+  height: 6px;
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--color-ink-strong) 10%, transparent);
+  pointer-events: none;
+}
+
+/* 靜態狀態（reduce 時直接顯示，不含動態） */
+.field-dictionary-page tbody tr.is-align > td::after {
+  opacity: 1;
+}
+.field-dictionary-page tbody tr.is-pair > td::after {
+  opacity: 0.6;
+}
+.field-dictionary-page tbody tr.is-align > td:first-child::before,
+.field-dictionary-page tbody tr.is-pair > td:first-child::before {
+  opacity: 1;
+  transform: scaleY(1);
+}
+.field-dictionary-page tbody tr.is-pair > td:first-child::before {
+  opacity: 0.4;
+}
+.field-dictionary-page tr.is-align .fd-name::after {
+  opacity: 1;
+  transform: scaleX(1);
+}
+.field-dictionary-page tr.is-align .fd-chip::after {
+  opacity: 1;
+  transform: scale(1);
+}
+.fd-ch.is-diff::after {
+  opacity: 1;
+  transform: scaleX(1);
+}
+.field-dictionary-page button:focus-visible::before,
+.fd-ring-wrap:has(> input:focus-visible) > .fd-halo {
+  opacity: 1;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .fd-haze::before {
+    animation: fd-drift-a 22s ease-in-out infinite alternate;
+  }
+  .fd-haze::after {
+    animation: fd-drift-b 26s ease-in-out infinite alternate;
+  }
+  .field-dictionary-page > .fd-sec {
+    animation: fd-up 320ms var(--fd-ease) calc(var(--s) * 60ms) backwards;
+  }
+  .fd-empty {
+    animation: fd-up 240ms var(--fd-ease) backwards;
+  }
+  .fd-intro > .fd-row {
+    animation: fd-up 300ms var(--fd-ease) calc(var(--i) * 35ms + 160ms) backwards;
+  }
+  .fd-intro .fd-chip {
+    animation: fd-pop 280ms var(--fd-ease) calc(var(--i) * 35ms + 300ms + var(--j) * 70ms) backwards;
+  }
+  .fd-intro .fd-similar {
+    animation: fd-fade 420ms ease calc(var(--i) * 35ms + 380ms) backwards;
+  }
+  .fd-tick {
+    animation: fd-tick 420ms var(--fd-ease) 520ms backwards;
+  }
+  .field-dictionary-page tbody td::after {
+    transition: opacity 200ms var(--fd-ease);
+  }
+  .field-dictionary-page tbody td:first-child::before {
+    transition:
+      opacity 200ms var(--fd-ease),
+      transform 240ms var(--fd-ease);
+  }
+  .fd-name::after {
+    transition:
+      transform 260ms var(--fd-ease),
+      opacity 160ms ease;
+  }
+  .fd-chip::after {
+    transition:
+      transform 220ms var(--fd-ease),
+      opacity 180ms ease;
+  }
+  .fd-ch.is-diff::after {
+    animation: fd-diff 260ms var(--fd-ease) calc(var(--k, 0) * 40ms) backwards;
+  }
+  .fd-row-enter-active {
+    animation: fd-up 260ms var(--fd-ease) calc(var(--i) * 30ms) backwards;
+  }
+  .fd-row-leave-active {
+    transition:
+      opacity 140ms ease,
+      transform 140ms ease;
+  }
+  .fd-row-leave-to {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+  .fd-swap {
+    animation: fd-tick 260ms var(--fd-ease);
+  }
+  .field-dictionary-page .btn-secondary {
+    transition-property: color, background-color, border-color, transform;
+    transition-duration: 150ms, 150ms, 150ms, 140ms;
+    transition-timing-function: ease, ease, ease, var(--fd-ease);
+  }
+  .field-dictionary-page .btn-secondary:active:not(:disabled) {
+    transform: scale(0.97);
+  }
+  .field-dictionary-page button:focus-visible::before {
+    animation: fd-ring 260ms var(--fd-ease) backwards;
+  }
+  .fd-halo {
+    transition: opacity 220ms ease;
+  }
+  .fd-dlg-enter-active {
+    animation: fd-fade 200ms ease backwards;
+  }
+  .fd-dlg-enter-active > [role='dialog'] {
+    animation: fd-dlg-in 260ms var(--fd-ease) backwards;
+  }
+  .fd-dlg-enter-active .fd-em::after {
+    animation: fd-fade 360ms ease 220ms backwards;
+  }
+  .fd-em.fd-em-swap {
+    animation: fd-tick 260ms var(--fd-ease);
+  }
+  .fd-dlg-leave-active {
+    pointer-events: none;
+    transition: opacity 160ms ease;
+  }
+  .fd-dlg-leave-active > [role='dialog'] {
+    transition: transform 160ms ease;
+  }
+  .fd-dlg-leave-to {
+    opacity: 0;
+  }
+  .fd-dlg-leave-to > [role='dialog'] {
+    transform: translateY(4px) scale(0.985);
+  }
+}
+
+@keyframes fd-up {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+@keyframes fd-fade {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes fd-pop {
+  from {
+    opacity: 0;
+    transform: translateY(3px) scale(0.94);
+  }
+}
+@keyframes fd-tick {
+  from {
+    opacity: 0;
+    transform: translateY(60%);
+  }
+}
+@keyframes fd-diff {
+  from {
+    opacity: 0;
+    transform: scaleX(0.4);
+  }
+}
+@keyframes fd-ring {
+  from {
+    opacity: 0;
+    transform: scale(1.06);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+@keyframes fd-dlg-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px) scale(0.985);
+  }
+}
+@keyframes fd-drift-a {
+  to {
+    transform: translate3d(60px, 24px, 0);
+  }
+}
+@keyframes fd-drift-b {
+  to {
+    transform: translate3d(-50px, 30px, 0);
+  }
+}
+</style>
