@@ -71,6 +71,11 @@ export function valuesForFields(
   return next
 }
 
+// 空白欄位只提醒、不擋產生（輸出留白）；只有已填但格式錯誤的日期會擋。
+export function blocksGeneration(missing: string[]): boolean {
+  return missing.includes('日期格式')
+}
+
 export function missingOverviewFields(fields: string[], values: Record<string, string>): string[] {
   const missing: string[] = []
   for (const name of new Set(fields)) {

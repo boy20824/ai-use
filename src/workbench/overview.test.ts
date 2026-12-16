@@ -8,6 +8,7 @@ import {
   inputFields,
   manualFieldsFromPlaceholders,
   missingOverviewFields,
+  blocksGeneration,
   valuesForFields,
   type OverviewTemplate,
 } from './overview'
@@ -103,4 +104,12 @@ it('excludes 案次編號 from manual fields and missing prompts, including old 
   expect(inputFields([{ placeholders }])).toEqual(['警局', '分局'])
   expect(manualFieldsFromPlaceholders(placeholders, ['案次編號'])).toEqual(['警局', '分局'])
   expect(missingOverviewFields(['案次編號'], { 案次編號: '' })).toEqual([])
+})
+
+it('only a filled but invalid date blocks generation; empty fields do not', () => {
+  expect(blocksGeneration([])).toBe(false)
+  expect(blocksGeneration(missingOverviewFields(['姓名', '日期'], { 姓名: '', 日期: '' }))).toBe(
+    false,
+  )
+  expect(blocksGeneration(missingOverviewFields(['日期'], { 日期: '115/2/30' }))).toBe(true)
 })
