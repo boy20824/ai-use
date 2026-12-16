@@ -453,8 +453,9 @@ it('blocks invalid/empty overrides per step and overview, and clears them with t
   expect(overview.textContent).toContain('日期不是有效的民國日期。')
   expect(overview.textContent).not.toContain('請先填寫：')
   await click(host, '範本步驟')
+  // An incomplete override is an empty date: allowed, and rendered blank.
   await setDate(main('五').querySelector('[data-step-date]')!, ['115', '2', ''])
-  expect(button(main('五'), '產生').disabled).toBe(true)
+  expect(button(main('五'), '產生').disabled).toBe(false)
   await setDate(main('五').querySelector('[data-step-date]')!, ['115', '10', '1'])
   // A valid override can generate independently of an invalid top date.
   await setDate(host.querySelector('.basic-data-row')!, ['115', '2', '30'])
@@ -475,4 +476,34 @@ it('blocks invalid/empty overrides per step and overview, and clears them with t
   await confirmedNavigation(router, '/categories/mock')
   await nextTick()
   expect(main('五').querySelector<HTMLInputElement>('[role="switch"]')!.checked).toBe(false)
+})
+
+it('generates with empty fields left blank, but keeps blocking a filled invalid date', async () => {
+  await mount()
+  const base = host.querySelector('.basic-data-row')!
+  await setDate(base, ['', '', ''])
+  expect(main('二').textContent).toContain('請先填寫：')
+  expect(button(main('二'), '產生').disabled).toBe(false)
+  expect(button(main('二'), '產生本步驟全部').disabled).toBe(false)
+  await click(main('二'), '產生')
+  await vi.waitFor(() => expect(mocks.download).toHaveBeenCalledTimes(1))
+  expect(mocks.render.mock.calls[0]![1]).toMatchObject({
+    被害人姓名: '',
+    案由: '',
+    姓名: '',
+    日期: '',
+    年: '',
+  })
+  expect(Object.values(mocks.render.mock.calls[0]![1])).not.toContain('undefined')
+  await click(host, '全部文件總覽')
+  const overview = host.querySelector('#panel-overview')!
+  expect(overview.textContent).toContain('請先填寫：')
+  expect(button(overview, '產生勾選文件').disabled).toBe(false)
+  await click(overview, '產生勾選文件')
+  await vi.waitFor(() => expect(mocks.downloadBlob).toHaveBeenCalledTimes(1))
+  await click(host, '範本步驟')
+  await setDate(host.querySelector('.basic-data-row')!, ['115', '2', '30'])
+  expect(button(main('二'), '產生').disabled).toBe(true)
+  await click(host, '全部文件總覽')
+  expect(button(host.querySelector('#panel-overview')!, '產生勾選文件').disabled).toBe(true)
 })

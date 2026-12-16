@@ -7,7 +7,7 @@ import StepDateField from './StepDateField.vue'
 import type { FieldDef } from '@/types/domain'
 import type { FieldOwnership } from '@/workbench/fieldOwnership'
 import type { OverviewTemplate } from '@/workbench/overview'
-import { inputFields } from '@/workbench/overview'
+import { blocksGeneration, inputFields } from '@/workbench/overview'
 import { displayTemplateName } from '@/utils/fileName'
 const props = defineProps<{
   ownership?: FieldOwnership
@@ -86,7 +86,7 @@ const emit = defineEmits<{
       <button
         type="button"
         class="btn-primary"
-        :disabled="busy || missing.length > 0"
+        :disabled="busy || blocksGeneration(missing)"
         @click="emit('generateAll')"
       >
         產生本步驟全部
@@ -119,7 +119,7 @@ const emit = defineEmits<{
             type="button"
             class="btn-secondary shrink-0 px-3 py-2"
             :title="missing.join('、') || '產出 .docx'"
-            :disabled="busy || missing.length > 0"
+            :disabled="busy || blocksGeneration(missing)"
             @click="emit('generate', item.id)"
           >
             產生

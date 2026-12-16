@@ -46,7 +46,8 @@ it('lists each missing field once for the step and lets users jump to it', () =>
       b.textContent?.trim().startsWith('產生'),
     )
     expect(generate).toHaveLength(3)
-    expect(generate.every((button) => button.disabled)).toBe(true)
+    // Empty fields are only a reminder; generation leaves them blank.
+    expect(generate.every((button) => button.disabled)).toBe(false)
     expect(generate.slice(1).map((button) => button.title)).toEqual([
       '姓名、姓名、日期',
       '姓名、姓名、日期',
@@ -87,6 +88,37 @@ it('shows placeholder counts and keeps field names collapsed by default', () => 
       (button) => button.textContent?.trim() === '產生',
     )
     expect(generate.map((button) => button.title)).toEqual(['產出 .docx', '產出 .docx'])
+  } finally {
+    app.unmount()
+  }
+})
+
+it('still blocks generation when a filled date is not a valid ROC date', () => {
+  const host = document.createElement('div')
+  const app = createApp({
+    render: () =>
+      h(WorkbenchStepFields, {
+        fields: [],
+        values: {},
+        prefix: 'mock',
+        missing: ['姓名', '日期格式'],
+        templates: ['one', 'two'].map((id) => ({
+          id,
+          fileName: `${id}.docx`,
+          placeholders: ['姓名', '日期'],
+        })),
+        busy: false,
+        message: '',
+        messageTone: 'ok',
+      }),
+  })
+  app.mount(host)
+  try {
+    const generate = [...host.querySelectorAll<HTMLButtonElement>('button')].filter((b) =>
+      b.textContent?.trim().startsWith('產生'),
+    )
+    expect(generate).toHaveLength(3)
+    expect(generate.every((button) => button.disabled)).toBe(true)
   } finally {
     app.unmount()
   }

@@ -57,6 +57,7 @@ import {
   dedupedIds,
   inputFields,
   missingOverviewFields,
+  blocksGeneration,
 } from '@/workbench/overview'
 import { prefersReducedMotion } from '@/composables/usePointerMotion'
 import { useStepReveal } from '@/composables/useStepReveal'
@@ -322,7 +323,7 @@ function canGenerateStep(stepId: string) {
     !busy.value &&
     photoProcessing.value.size === 0 &&
     aliasConflicts.value.length === 0 &&
-    stepMissing(stepId).length === 0
+    !blocksGeneration(stepMissing(stepId))
   )
 }
 
@@ -595,7 +596,7 @@ const overviewMissing = computed(() =>
 const canGenerateOverview = computed(
   () =>
     checkedOverview.value.length > 0 &&
-    overviewMissing.value.length === 0 &&
+    !blocksGeneration(overviewMissing.value) &&
     aliasConflicts.value.length === 0 &&
     !busy.value &&
     photoProcessing.value.size === 0,

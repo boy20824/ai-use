@@ -194,3 +194,25 @@ it('renders the excluded 案次編號 placeholder as a blank', () => {
   expect(plainText(xml)).toBe('Mock 前後')
   expect(xml).not.toContain('{{案次編號}}')
 })
+
+describe('空白欄位', () => {
+  it('沒填的欄位與空白日期都留白，不留 {{}} 也不出現 undefined', () => {
+    const fields = inputFields([{ placeholders: ['姓名', '案由', '日期', '年', '日期_民國'] }])
+    const filled = applyRocDateFields(valuesForFields({ 案由: '詐欺（Mock）' }, fields))
+    expect(filled).not.toBeNull()
+    const source = buildDocx({
+      document: wordDocument(
+        paragraph(
+          run(
+            '',
+            '姓名：{{姓名}}；案由：{{案由}}；日期：{{日期}}；{{年}}；{{日期_民國}}；{{備註}}',
+          ),
+        ),
+      ),
+    })
+    const text = plainText(partText(renderDocx(source, filled!), 'word/document.xml'))
+    expect(text).toBe('姓名：；案由：詐欺（Mock）；日期：；；；')
+    expect(text).not.toContain('{{')
+    expect(text).not.toContain('undefined')
+  })
+})
