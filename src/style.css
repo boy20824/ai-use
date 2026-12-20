@@ -1935,6 +1935,9 @@ label:has(> input[type='file']:focus-visible) {
   .case-browser .case-workbench.embedded {
     padding-bottom: calc(57px + max(8px, env(safe-area-inset-bottom)));
   }
+  .case-workbench:not(.embedded) {
+    padding-bottom: calc(57px + max(8px, env(safe-area-inset-bottom)));
+  }
   .case-browser .case-edit-actions,
   .case-browser .case-edit-actions > * {
     scroll-margin-bottom: calc(57px + max(8px, env(safe-area-inset-bottom)));
