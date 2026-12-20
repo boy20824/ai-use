@@ -741,6 +741,7 @@ onMounted(() => {
   // Another tab may merge fields; pick that up when the user comes back.
   window.addEventListener('focus', refreshDictionary)
   refreshDictionary()
+  scheduleTabsReveal()
 })
 onUnmounted(() => {
   window.clearTimeout(flashTimer)
@@ -749,6 +750,7 @@ onUnmounted(() => {
   finishLeave(false)
   clearDraft()
 })
+let revealScheduled = false
 const createdName = ref('')
 watch(
   () => category.value?.id,
@@ -756,6 +758,7 @@ watch(
     const notice = createdCategoryNotice.value
     createdName.value = id && notice?.id === id ? notice.name : ''
     if (createdName.value) createdCategoryNotice.value = null
+    if (id) scheduleTabsReveal()
   },
   { immediate: true },
 )
@@ -773,6 +776,33 @@ function scrollToWorkbench(behavior: ScrollBehavior) {
   const target =
     actions && actions.childElementCount && actionsBottom > availableHeight ? actions : panel
   target.scrollIntoView({ block: 'start', behavior })
+}
+// Phone only: a directly opened /categories/:id starts at the top, where the bottom
+// nav can cover the view tabs. Nudge the page just enough to show them above the nav.
+async function revealTabsAboveBottomNav() {
+  if (props.embedded) return
+  if (!(window.matchMedia?.('(max-width: 767px)').matches ?? false)) return
+  await nextTick()
+  const tablist = workbench.value?.querySelector<HTMLElement>('[role="tablist"]')
+  if (!tablist) return
+  const bottomNav = document.querySelector<HTMLElement>('.mobile-bottom-nav')
+  const navTop = bottomNav?.getBoundingClientRect().top ?? window.innerHeight
+  const rect = tablist.getBoundingClientRect()
+  if (rect.top >= 0 && rect.bottom <= navTop) return
+  const offset = rect.top < 0 ? rect.top : rect.bottom - navTop
+  window.scrollBy({
+    top: offset,
+    behavior: prefersReducedMotion() ? 'instant' : 'smooth',
+  })
+}
+function scheduleTabsReveal() {
+  if (props.embedded || revealScheduled) return
+  revealScheduled = true
+  // Wait for the router to reset the scroll position of the new page first.
+  void nextTick(() => {
+    revealScheduled = false
+    void revealTabsAboveBottomNav()
+  })
 }
 function startWorkbenchEntry(element: Element) {
   Array.from(element.children).forEach((section, index) => {

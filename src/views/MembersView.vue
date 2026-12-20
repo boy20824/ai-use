@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import ConfirmDialog from '@/components/ConfirmDialog.vue'
 import PageIntro from '@/components/PageIntro.vue'
 import StatusBadge from '@/components/StatusBadge.vue'
 import { roleLabels } from '@/data/roles'
@@ -77,6 +78,28 @@ async function patch(member: MemberAccount, payload: Record<string, unknown>, ok
   }
 }
 
+const pendingDisable = ref<MemberAccount | null>(null)
+const disabling = ref(false)
+function askDisable(member: MemberAccount) {
+  if (pendingId.value || !canDisable(member)) return
+  pendingDisable.value = member
+}
+function cancelDisable() {
+  if (disabling.value) return
+  pendingDisable.value = null
+}
+async function confirmDisable() {
+  const member = pendingDisable.value
+  if (!member || disabling.value) return
+  disabling.value = true
+  try {
+    await patch(member, { active: false }, '已停用帳號。')
+  } finally {
+    disabling.value = false
+    pendingDisable.value = null
+  }
+}
+
 async function deleteMember(member: MemberAccount) {
   if (pendingId.value || isSelf(member)) return
   if (!window.confirm(`確定完全刪除「${member.username}」？`)) return
@@ -132,6 +155,18 @@ onMounted(() => {
 </script>
 
 <template>
+  <ConfirmDialog
+    v-if="pendingDisable"
+    tone="danger"
+    :title="`停用「${pendingDisable.username}」？`"
+    confirm-label="確定停用"
+    cancel-label="取消"
+    :busy="disabling"
+    @confirm="confirmDisable"
+    @cancel="cancelDisable"
+  >
+    停用後，這個帳號會立即無法登入，已登入的階段也會立即失效。之後可以再按「啟用」恢復。
+  </ConfirmDialog>
   <PageIntro
     eyebrow="管理"
     title="會員管理"
@@ -246,7 +281,7 @@ onMounted(() => {
                   type="button"
                   class="focus-control rounded-lg border border-edge px-2.5 py-1 text-xs text-stone-800 hover:bg-surface-muted disabled:text-ink-subtle"
                   :disabled="!canDisable(member) || pendingId === member.id"
-                  @click="patch(member, { active: false }, '已停用帳號。')"
+                  @click="askDisable(member)"
                 >
                   停用
                 </button>

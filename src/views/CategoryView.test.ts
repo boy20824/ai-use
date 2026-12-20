@@ -392,3 +392,83 @@ it('scrolls to the first action row when mobile browser chrome would cover it', 
   expect(scroll.mock.contexts).toContain(host.querySelector('.case-edit-actions'))
   expect(scroll).toHaveBeenCalledWith({ block: 'start', behavior: 'smooth' })
 })
+
+async function settleTicks() {
+  for (let i = 0; i < 4; i++) await nextTick()
+}
+function mockTabGeometry(tabTop: number, tabBottom: number, navTop: number) {
+  const nav = document.createElement('nav')
+  nav.className = 'mobile-bottom-nav'
+  document.body.append(nav)
+  const bounds = { x: 0, y: 0, width: 0, left: 0, right: 0 }
+  vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (
+    this: HTMLElement,
+  ) {
+    const [top, bottom] =
+      this === nav
+        ? [navTop, navTop + 65]
+        : this.getAttribute('role') === 'tablist'
+          ? [tabTop, tabBottom]
+          : [0, 0]
+    return { ...bounds, top, bottom, height: bottom - top, toJSON: () => ({}) }
+  })
+  return nav
+}
+const phoneMedia = (mobile: boolean, reducedMotion = false) =>
+  vi.spyOn(window, 'matchMedia').mockImplementation(
+    (query) =>
+      ({
+        matches:
+          query === '(max-width: 767px)'
+            ? mobile
+            : query === '(prefers-reduced-motion: reduce)' && reducedMotion,
+      }) as MediaQueryList,
+  )
+
+it.each([
+  [false, 'smooth'],
+  [true, 'instant'],
+])(
+  'scrolls a directly opened phone workbench until the tabs clear the bottom nav (reduced motion %s)',
+  async (reducedMotion, behavior) => {
+    phoneMedia(true, reducedMotion)
+    const nav = mockTabGeometry(760, 804, 779)
+    const scrollBy = vi.spyOn(window, 'scrollBy').mockImplementation(() => {})
+    try {
+      await mount('/categories/one')
+      await settleTicks()
+      expect(scrollBy).toHaveBeenCalledWith({ top: 25, behavior })
+    } finally {
+      nav.remove()
+    }
+  },
+)
+
+it('does not scroll a directly opened phone workbench when the tabs are already visible', async () => {
+  phoneMedia(true)
+  const nav = mockTabGeometry(700, 744, 779)
+  const scrollBy = vi.spyOn(window, 'scrollBy').mockImplementation(() => {})
+  try {
+    await mount('/categories/one')
+    await settleTicks()
+    expect(scrollBy).not.toHaveBeenCalled()
+  } finally {
+    nav.remove()
+  }
+})
+
+it.each([
+  ['/categories/one', false],
+  ['/categories', true],
+] as const)('does not auto-scroll tabs on load at %s (mobile %s)', async (path, mobile) => {
+  phoneMedia(mobile)
+  const nav = mockTabGeometry(760, 804, 700)
+  const scrollBy = vi.spyOn(window, 'scrollBy').mockImplementation(() => {})
+  try {
+    await mount(path)
+    await settleTicks()
+    expect(scrollBy).not.toHaveBeenCalled()
+  } finally {
+    nav.remove()
+  }
+})
